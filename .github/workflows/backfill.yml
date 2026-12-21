@@ -12,7 +12,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install packages
-        run: pip install feedparser requests supabase
+        run: pip install requests beautifulsoup4 supabase
       - name: Run 3-Year Backfill
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
