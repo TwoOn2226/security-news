@@ -12,7 +12,7 @@ SUPABASE_SERVICE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
 supabase = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)
 
 # 기간 설정
-MAX_AGE_DAYS = 7       # 평상시 수집: 최근 7일 이내 신규 기사만 수집
+MAX_AGE_DAYS = 7       # 평상시 수집: 최근 7일 이내 신규 기사만 확인
 KEEP_DAYS = 1095       # DB 보관 기간: 3년 (삭제 원치 않으면 None으로 변경)
 
 # 국내 전용 보안 뉴스·기관 RSS 목록
@@ -35,16 +35,57 @@ FEEDS = [
     },
 ]
 
+# 1차 차단: 홍보·행사·제품출시·인터뷰 등 제외 키워드 (하나라도 있으면 무조건 수집 제외)
+EXCLUDE_KEYWORDS = [
+    "mou", "업무협약", "협약", "세미나", "웨비나", "컨퍼런스", "콘퍼런스", "포럼",
+    "심포지엄", "전시회", "박람회", "행사", "개막", "성료", "개최", "참가",
+    "출시", "신제품", "론칭", "런칭", "수상", "표창", "인증 획득", "특허",
+    "채용", "인사발령", "취임", "승진", "이벤트", "프로모션", "할인", "모집",
+    "교육", "워크숍", "아카데미", "경진대회", "해커톤", "공모전", "캠페인",
+    "기부", "후원", "인터뷰", "[기고]", "[칼럼]", "[사설]", "[인사]", "[부고]",
+    "창립", "기념", "매출", "영업이익", "상장", "투자 유치", "총판", "조달",
+    "위촉", "발대식",
+]
+
+# 2차 통과: 실제 보안사고·위협·취약점·제재 핵심 키워드 (하나라도 있어야 수집)
+INCLUDE_KEYWORDS = [
+    # 해킹·공격·악성코드
+    "해킹", "해커", "랜섬웨어", "침해", "악성코드", "멀웨어", "트로이목마", "백도어",
+    "피싱", "스미싱", "보이스피싱", "큐싱", "디도스", "ddos", "apt", "북한",
+    "라자루스", "김수키", "다크웹", "탈취", "위변조", "변조", "무단", "감염",
+    "사이버 공격", "사이버공격", "봇넷", "스파이웨어", "인포스틸러",
+    # 정보유출·사고·과징금
+    "유출", "노출", "개인정보", "보안사고", "보안 사고", "과징금", "과태료",
+    "시정명령", "제재", "개보위", "개인정보위", "수사", "기소", "검거", "장애", "마비",
+    # 취약점·패치·경보
+    "취약점", "제로데이", "0-day", "0day", "cve", "kev", "패치",
+    "보안 업데이트", "보안업데이트", "긴급 업데이트", "rce", "익스플로잇",
+    "경보", "주의보", "권고", "결함",
+]
+
+# 위협 분석·공지 전용 출처 (홍보성 제외 필터만 통과하면 저장)
+TRUSTED_ALERT_SOURCES = {"KISA 보호나라", "KISA 취약점정보", "안랩 ASEC"}
+
 CATEGORY_RULES = [
-    ("개인정보 유출", ["개인정보", "유출", "피싱", "스미싱"]),
-    ("취약점", ["취약점", "제로데이", "cve", "kev", "패치", "rce", "보안 업데이트"]),
-    ("해킹", ["해킹", "랜섬웨어", "침해", "악성코드", "북한", "apt", "디도스", "사이버 공격"]),
+    ("개인정보 유출", ["개인정보", "유출", "피싱", "스미싱", "보이스피싱", "개보위", "개인정보위", "과징금", "과태료"]),
+    ("취약점", ["취약점", "제로데이", "0-day", "0day", "cve", "kev", "패치", "rce", "보안 업데이트", "보안업데이트", "익스플로잇", "결함"]),
+    ("해킹", ["해킹", "해커", "랜섬웨어", "침해", "악성코드", "멀웨어", "북한", "라자루스", "김수키", "apt", "디도스", "ddos", "사이버 공격", "사이버공격", "다크웹", "탈취", "감염", "백도어"]),
 ]
 
 
 def clean_text(raw: str) -> str:
     text = re.sub(r"<[^>]+>", "", raw or "")
     return html.unescape(text).strip()
+
+
+def is_security_issue(title: str, source_name: str) -> bool:
+    """홍보성 기사를 걸러내고 실제 보안사고·위협·취약점 이슈만 True 반환"""
+    lower = title.lower()
+    if any(k in lower for k in EXCLUDE_KEYWORDS):
+        return False
+    if source_name in TRUSTED_ALERT_SOURCES:
+        return True
+    return any(k in lower for k in INCLUDE_KEYWORDS)
 
 
 def normalize_url(url: str) -> str:
@@ -104,6 +145,7 @@ def run():
     existing_title_keys = get_recent_title_keys((now - timedelta(days=MAX_AGE_DAYS + 3)).isoformat())
 
     rows = []
+    skipped_noise = 0
     seen_urls = set()
     headers = {"User-Agent": "Mozilla/5.0 (compatible; SecurityNewsAggregator/1.0)"}
 
@@ -133,13 +175,18 @@ def run():
             if not title or not url:
                 continue
 
-            title_key = normalize_title_key(title)
-            if url in seen_urls or (title_key and title_key in existing_title_keys):
-                continue
-
             source_name = feed_cfg["name"]
             if feed_cfg["name"] == "구글뉴스" and isinstance(entry.get("source"), dict):
                 source_name = entry["source"].get("title") or "구글뉴스"
+
+            # 보안사고·이슈 필터 적용
+            if not is_security_issue(title, source_name):
+                skipped_noise += 1
+                continue
+
+            title_key = normalize_title_key(title)
+            if url in seen_urls or (title_key and title_key in existing_title_keys):
+                continue
 
             seen_urls.add(url)
             if title_key:
@@ -157,9 +204,9 @@ def run():
         supabase.table("articles").upsert(
             rows, on_conflict="url", ignore_duplicates=True
         ).execute()
-        print(f"[완료] 신규 기사 {len(rows)}건 저장 완료")
+        print(f"[완료] 신규 보안이슈 {len(rows)}건 저장 / 홍보·일반기사 {skipped_noise}건 제외")
     else:
-        print("[안내] 새로 추가할 기사가 없습니다.")
+        print(f"[안내] 추가할 신규 보안이슈 없음 (홍보·일반기사 {skipped_noise}건 제외)")
 
     if KEEP_DAYS:
         expire_iso = (now - timedelta(days=KEEP_DAYS)).isoformat()
