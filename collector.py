@@ -18,7 +18,7 @@ KEEP_DAYS = 1095       # DB 보관 기간: 3년
 
 # 1) 국내 공식 직통 RSS 목록 (API 키 불필요 · 완전 무료)
 FEEDS = [
-    # --- 보안 전문 매체 & 기관 ---
+    # --- 보안 전문 매체 & 기관 (전체 기사 모두 수집) ---
     {"name": "데일리시큐", "url": "https://www.dailysecu.com/rss/allArticle.xml", "security_only": True},
     {"name": "보안뉴스", "url": "https://www.boannews.com/rss/allArticle.xml", "security_only": True},
     {"name": "KISA 보호나라", "url": "https://www.boho.or.kr/kr/rss.do?bbsId=B0000133", "security_only": True},
@@ -26,7 +26,7 @@ FEEDS = [
     {"name": "안랩 ASEC", "url": "https://asec.ahnlab.com/ko/feed/", "security_only": True},
     {"name": "이스트시큐리티", "url": "https://blog.alyac.co.kr/rss", "security_only": True},
 
-    # --- 주요 경제지 & 종합 언론 ---
+    # --- 주요 경제지 & 종합 언론 (보안 관련 기사 전체 수집) ---
     {"name": "조선비즈", "url": "https://biz.chosun.com/arc/outboundfeeds/rss/?outputType=xml", "security_only": False},
     {"name": "조선일보", "url": "https://www.chosun.com/arc/outboundfeeds/rss/?outputType=xml", "security_only": False},
     {"name": "연합뉴스", "url": "https://www.yna.co.kr/rss/news.xml", "security_only": False},
@@ -47,13 +47,16 @@ FEEDS = [
     {"name": "헬스경향", "url": "https://www.k-health.com/rss/allArticle.xml", "security_only": False},
 ]
 
-# 2) Bing 뉴스 검색 RSS (무료·무인증 / 위 20개 외 언론사 보완용)
+# 2) Bing 뉴스 검색 RSS (무료·무인증 보완 수집 — 단독·속보 포함)
 BING_QUERIES = [
     "개인정보 유출",
     "랜섬웨어 피해",
     "제약 개인정보 유출",
     "제약 해킹 침해",
     "비인가 접근 유출",
+    "단독 해킹",
+    "단독 개인정보 유출",
+    "속보 해킹",
 ]
 
 DOMAIN_TO_PRESS = {
@@ -100,8 +103,18 @@ DOMAIN_TO_PRESS = {
     "bosa.co.kr": "의학신문",
 }
 
-# 전체 공통 제외 키워드 (홍보·행사·인증 획득·주가·임상 등)
-EXCLUDE_KEYWORDS = [
+# 일반 언론에서 '보안 관련 기사'인지 판별하는 키워드 (정치·스포츠·주가 등 비보안 기사 제외용)
+GENERAL_SECURITY_WORDS = [
+    "해킹", "해커", "랜섬웨어", "악성코드", "멀웨어", "사이버 공격", "사이버공격",
+    "사이버 보안", "사이버보안", "정보보안", "정보보호", "보안사고", "보안 사고",
+    "개인정보", "정보유출", "정보 유출", "침해사고", "침해 사고", "비인가 접근",
+    "피싱", "스미싱", "디도스", "ddos", "다크웹", "보안 취약점", "제로데이",
+    "0-day", "cve-", "개보위", "개인정보위", "kisa", "한국인터넷진흥원",
+    "보안 패치", "긴급 패치", "보안 업데이트", "보안 비상", "전산 침해", "서버 침해",
+]
+
+# 홍보·행사·인증 획득 등 (태그 부여 시 제외 — 보안 전문지 기사는 '전체'에는 남음)
+PROMO_KEYWORDS = [
     "mou", "업무협약", "협약", "세미나", "웨비나", "컨퍼런스", "콘퍼런스", "포럼",
     "심포지엄", "전시회", "박람회", "행사", "개막", "성료", "개최", "참가",
     "출시", "신제품", "론칭", "런칭", "수상", "표창", "특허",
@@ -113,7 +126,7 @@ EXCLUDE_KEYWORDS = [
     "위촉", "발대식", "주가", "목표가", "실적", "임상", "허가", "승인", "품목허가",
 ]
 
-# 랜섬웨어·개인정보 유출 전용: 예방·동향·솔루션·법안 기사 차단
+# 랜섬웨어·개인정보 유출 태그 제외용 (예방·동향·솔루션·법안 기사)
 NON_INCIDENT_KEYWORDS = [
     "예방", "방지", "방어", "대응 방안", "대응방안", "대응 전략", "대응전략",
     "대응 가이드", "보안 수칙", "수칙", "동향", "보고서", "리포트", "전망", "트렌드",
@@ -140,80 +153,83 @@ INCIDENT_SCALE_RE = re.compile(
     r"[0-9]+(만|천|억)?[0-9,]*\s*(건|명|여건|여명|원|달러|gb|tb)", re.IGNORECASE
 )
 
-# 일반 언론 제약사 기사 필터용: 보안사고 동시 확인 키워드
-SECURITY_INCIDENT_WORDS = [
-    "해킹", "해커", "랜섬웨어", "유출", "노출", "침해", "침입", "비인가",
-    "악성코드", "멀웨어", "피싱", "스미싱", "디도스", "ddos", "사이버 공격",
-    "사이버공격", "탈취", "변조", "감염", "다크웹", "취약점", "제로데이",
-    "cve", "패치", "과징금", "과태료", "개보위", "개인정보위", "보안 비상",
-    "보안사고", "보안 사고", "개인정보",
+# 단독·속보 판별 패턴 ('단독 서버', '단독 실행' 같은 오탐 방지)
+BREAKING_RE = re.compile(
+    r"(\[\s*단독\s*\]|\(\s*단독\s*\)|【\s*단독\s*】|〈\s*단독\s*〉|<\s*단독\s*>|"
+    r"단독\s*[:|]|^단독\s|단독\s*보도|단독\s*입수|단독\s*확인|"
+    r"\[\s*속보\s*\]|\(\s*속보\s*\)|【\s*속보\s*】|〈\s*속보\s*〉|<\s*속보\s*>|"
+    r"속보\s*[:|]|^속보\s)"
+)
+
+PHARMA_KEYWORDS = [
+    # 1) 공통 접미사
+    "제약", "약품", "의약품", "약국", "신약", "파마",
+    "바이오팜", "바이오로직스", "바이오사이언스", "바이오텍",
+    "생명과학", "테라퓨틱", "제약바이오", "제약·바이오",
+    # 2) 국내 전통·중견 제약사 및 지주사·계열사
+    "유한양행", "유한화학", "종근당", "녹십자",
+    "gc셀", "지씨셀", "gc지놈", "gc케어", "gc웰빙",
+    "한미사이언스", "한미그룹", "온라인팜", "제이브이엠",
+    "대웅", "동아쏘시오", "동아에스티", "동아st", "에스티팜",
+    "hk이노엔", "이노엔", "jw홀딩스", "jw중외", "jw메디칼",
+    "휴온스", "휴메딕스", "일동홀딩스", "아이디언스",
+    "보령홀딩스", "㈜보령", "한독", "일성아이에스",
+    "제뉴원사이언스", "팜젠사이언스", "알보젠코리아",
+    "한국콜마", "콜마비앤에이치", "한국코러스", "한국비엠아이", "한국비엔씨",
+    "한국알콘", "메디카코리아", "풍림무약", "대봉엘에스",
+    "디에이치피코리아", "우신라보타치", "비보존", "다임바이오", "힐리언스",
+    # 3) 국내 바이오·백신·진단·원료 기업
+    "셀트리온", "삼성바이오", "sk케미칼", "sk플라즈마", "sk바사", "lg생명과학",
+    "휴젤", "메디톡스", "알테오젠", "리가켐바이오", "레고켐바이오", "에이비엘바이오",
+    "펩트론", "오스코텍", "유틸렉스", "바이넥스", "네이처셀", "메지온", "케어젠",
+    "큐리언트", "코오롱티슈진", "바이오니아", "바이오플러스", "씨젠", "에스디바이오센서",
+    "신라젠", "헬릭스미스", "제넥신", "에이프로젠", "지노믹트리", "박셀바이오",
+    "브릿지바이오", "보로노이", "에이프릴바이오", "지아이이노베이션", "큐로셀",
+    "인벤티지랩", "나이벡", "올릭스", "아이진", "큐라티스", "메디포스트", "셀론텍",
+    "차백신연구소", "셀리드", "중앙백신", "대성미생물", "우진비앤지", "이글벳",
+    "대한뉴팜", "코미팜", "하이텍팜", "나노팜", "극동에치팜",
+    "테라젠이텍스", "크리스탈지노믹스", "프레스티지바이오", "드림씨아이에스",
+    "삼양바이오", "에이치엘비",
+    # 4) 의약품 유통사
+    "지오영", "복산나이스", "티제이팜", "엠제이팜",
+    # 5) 글로벌·외국계 대기업 제약사
+    "화이자", "pfizer", "노바티스", "novartis", "로슈", "roche",
+    "머크", "한국msd", "merck", "아스트라제네카", "astrazeneca",
+    "사노피", "sanofi", "얀센", "janssen", "존슨앤드존슨", "존슨앤존슨",
+    "일라이릴리", "일라이 릴리", "한국릴리", "eli lilly",
+    "노보노디스크", "노보 노디스크", "novo nordisk",
+    "글락소스미스클라인", "한국gsk", "gsk", "애브비", "abbvie",
+    "브리스톨마이어스", "브리스톨 마이어스", "한국bms",
+    "암젠", "amgen", "길리어드", "gilead",
+    "베링거인겔하임", "boehringer", "바이엘", "bayer",
+    "모더나", "moderna", "바이오엔테크", "바이오엔텍",
+    "애보트", "abbott", "바이오젠", "biogen", "리제네론",
+    "비아트리스", "viatris", "오가논", "organon",
+    "산도스", "박스터", "입센", "세르비에", "한국ucb",
+    "메나리니", "페링", "한독테바", "csl베링",
+    "다케다", "takeda", "아스텔라스", "다이이찌산쿄",
+    "에자이", "오츠카", "쿄와기린", "미쓰비시다나베",
 ]
 
-# 4개 카테고리 분류 규칙 (위에서부터 우선 적용)
-CATEGORY_RULES = [
-    ("제약사", [
-        # 1) 공통 접미사
-        "제약", "약품", "의약품", "약국", "신약", "파마",
-        "바이오팜", "바이오로직스", "바이오사이언스", "바이오텍",
-        "생명과학", "테라퓨틱", "제약바이오", "제약·바이오",
-        # 2) 국내 전통·중견 제약사 및 지주사·계열사
-        "유한양행", "유한화학", "종근당", "녹십자",
-        "gc셀", "지씨셀", "gc지놈", "gc케어", "gc웰빙",
-        "한미사이언스", "한미그룹", "온라인팜", "제이브이엠",
-        "대웅", "동아쏘시오", "동아에스티", "동아st", "에스티팜",
-        "hk이노엔", "이노엔", "jw홀딩스", "jw중외", "jw메디칼",
-        "휴온스", "휴메딕스", "일동홀딩스", "아이디언스",
-        "보령홀딩스", "㈜보령", "한독", "일성아이에스",
-        "제뉴원사이언스", "팜젠사이언스", "알보젠코리아",
-        "한국콜마", "콜마비앤에이치", "한국코러스", "한국비엠아이", "한국비엔씨",
-        "한국알콘", "메디카코리아", "풍림무약", "대봉엘에스",
-        "디에이치피코리아", "우신라보타치", "비보존", "다임바이오", "힐리언스",
-        # 3) 국내 바이오·백신·진단·원료 기업
-        "셀트리온", "삼성바이오", "sk케미칼", "sk플라즈마", "sk바사", "lg생명과학",
-        "휴젤", "메디톡스", "알테오젠", "리가켐바이오", "레고켐바이오", "에이비엘바이오",
-        "펩트론", "오스코텍", "유틸렉스", "바이넥스", "네이처셀", "메지온", "케어젠",
-        "큐리언트", "코오롱티슈진", "바이오니아", "바이오플러스", "씨젠", "에스디바이오센서",
-        "신라젠", "헬릭스미스", "제넥신", "에이프로젠", "지노믹트리", "박셀바이오",
-        "브릿지바이오", "보로노이", "에이프릴바이오", "지아이이노베이션", "큐로셀",
-        "인벤티지랩", "나이벡", "올릭스", "아이진", "큐라티스", "메디포스트", "셀론텍",
-        "차백신연구소", "셀리드", "중앙백신", "대성미생물", "우진비앤지", "이글벳",
-        "대한뉴팜", "코미팜", "하이텍팜", "나노팜", "극동에치팜",
-        "테라젠이텍스", "크리스탈지노믹스", "프레스티지바이오", "드림씨아이에스",
-        "삼양바이오", "에이치엘비",
-        # 4) 의약품 유통사
-        "지오영", "복산나이스", "티제이팜", "엠제이팜",
-        # 5) 글로벌·외국계 대기업 제약사
-        "화이자", "pfizer", "노바티스", "novartis", "로슈", "roche",
-        "머크", "한국msd", "merck", "아스트라제네카", "astrazeneca",
-        "사노피", "sanofi", "얀센", "janssen", "존슨앤드존슨", "존슨앤존슨",
-        "일라이릴리", "일라이 릴리", "한국릴리", "eli lilly",
-        "노보노디스크", "노보 노디스크", "novo nordisk",
-        "글락소스미스클라인", "한국gsk", "gsk", "애브비", "abbvie",
-        "브리스톨마이어스", "브리스톨 마이어스", "한국bms",
-        "암젠", "amgen", "길리어드", "gilead",
-        "베링거인겔하임", "boehringer", "바이엘", "bayer",
-        "모더나", "moderna", "바이오엔테크", "바이오엔텍",
-        "애보트", "abbott", "바이오젠", "biogen", "리제네론",
-        "비아트리스", "viatris", "오가논", "organon",
-        "산도스", "박스터", "입센", "세르비에", "한국ucb",
-        "메나리니", "페링", "한독테바", "csl베링",
-        "다케다", "takeda", "아스텔라스", "다이이찌산쿄",
-        "에자이", "오츠카", "쿄와기린", "미쓰비시다나베",
-    ]),
-    ("랜섬웨어", [
-        "랜섬웨어", "ransomware", "락빗", "lockbit", "클롭", "clop",
-        "킬린", "qilin", "몸값", "파일 암호화", "파일암호화",
-    ]),
-    ("개인정보 유출", [
-        "개인정보", "정보유출", "정보 유출", "유출", "노출",
-        "침해신고", "침해 신고", "비인가 접근", "개보위", "개인정보위",
-        "과징금", "과태료", "고객정보", "고객 정보", "회원정보", "회원 정보",
-    ]),
-    ("취약점·패치", [
-        "취약점", "제로데이", "0-day", "0day", "cve", "kev", "패치",
-        "보안 업데이트", "보안업데이트", "긴급 업데이트", "rce",
-        "익스플로잇", "결함", "원격코드", "원격 코드", "권고",
-    ]),
+RANSOM_KEYWORDS = [
+    "랜섬웨어", "ransomware", "락빗", "lockbit", "클롭", "clop",
+    "킬린", "qilin", "몸값", "파일 암호화", "파일암호화",
+]
+
+LEAK_KEYWORDS = [
+    "개인정보", "정보유출", "정보 유출", "유출", "노출",
+    "침해신고", "침해 신고", "비인가 접근", "개보위", "개인정보위",
+    "과징금", "과태료", "고객정보", "고객 정보", "회원정보", "회원 정보",
+]
+
+VULN_KEYWORDS = [
+    "취약점", "제로데이", "0-day", "0day", "cve", "kev", "패치",
+    "보안 업데이트", "보안업데이트", "긴급 업데이트", "rce",
+    "익스플로잇", "결함", "원격코드", "원격 코드", "권고",
+]
+
+STRICT_VULN_KEYWORDS = [
+    "보안 취약점", "제로데이", "0-day", "cve-", "긴급 패치", "보안 패치", "보안 업데이트",
 ]
 
 
@@ -224,7 +240,6 @@ def clean_text(raw: str) -> str:
 
 
 def unwrap_bing_url(url: str) -> str:
-    """Bing 뉴스 리다이렉트 링크에서 실제 원문 언론사 URL만 추출"""
     try:
         parsed = urlparse(url)
         if "bing.com" in parsed.netloc.lower() and "apiclick" in parsed.path.lower():
@@ -277,41 +292,51 @@ def is_real_incident(lower_title: str, combined_lower: str) -> bool:
     return any(k in combined_lower for k in INCIDENT_EVIDENCE_KEYWORDS)
 
 
-def classify(title: str, source_name: str, security_only: bool, context_text: str = ""):
+def evaluate_article(title: str, source_name: str, security_only: bool, context_text: str = ""):
+    """
+    - 보안 전문지(security_only=True): 전체 기사 모두 수집 (반환값: tags 리스트, 빈 리스트 가능)
+    - 일반/제약 언론(security_only=False): 보안 관련 기사만 수집 (비보안 기사는 None 반환)
+    - 필터 태그(tags): 실제 사고·단독·취약점·제약사 조건을 만족할 때만 다중 부여
+    """
     lower_title = title.lower()
-    if any(k in lower_title for k in EXCLUDE_KEYWORDS):
-        return None
-
     combined_lower = f"{lower_title} {context_text.lower()}"
 
-    # 1순위: 제약사 (일반·제약 언론일 경우 반드시 보안사고 단어가 동시 포함되어야 통과)
-    pharma_keywords = CATEGORY_RULES[0][1]
-    if any(k in lower_title for k in pharma_keywords):
-        if security_only or any(s in combined_lower for s in SECURITY_INCIDENT_WORDS):
-            return "제약사"
-        return None
+    # 1. 일반 언론은 보안 관련 기사만 수집 대상에 포함 (정치·스포츠·주가 등 제외)
+    if not security_only:
+        has_security_context = any(w in combined_lower for w in GENERAL_SECURITY_WORDS)
+        if not has_security_context:
+            return None
 
-    # 2순위: 랜섬웨어 (실제 사고 기사만 통과)
-    ransom_keywords = CATEGORY_RULES[1][1]
-    if any(k in lower_title for k in ransom_keywords):
-        return "랜섬웨어" if is_real_incident(lower_title, combined_lower) else None
+    # 2. 홍보·행사·인증 획득 여부 확인 (보안 전문지라면 '전체'에는 저장하되 필터 태그는 붙이지 않음)
+    is_promo = any(k in lower_title for k in PROMO_KEYWORDS)
+    tags = []
 
-    # 3순위: 개인정보 유출 (실제 사고·제재 기사만 통과)
-    leak_keywords = CATEGORY_RULES[2][1]
-    if any(k in lower_title for k in leak_keywords):
-        return "개인정보 유출" if is_real_incident(lower_title, combined_lower) else None
+    if not is_promo:
+        # ① 단독·속보
+        if BREAKING_RE.search(title):
+            tags.append("단독·속보")
 
-    # 4순위: 취약점·패치 (일반 언론에서는 '취약점/제로데이/CVE/보안 업데이트' 등 명확한 용어만 통과)
-    vuln_keywords = CATEGORY_RULES[3][1]
-    if security_only:
-        if any(k in lower_title for k in vuln_keywords) or source_name in ("KISA 취약점정보", "KISA 보호나라"):
-            return "취약점·패치"
-    else:
-        strict_vuln = ["보안 취약점", "제로데이", "0-day", "cve-", "긴급 패치", "보안 패치", "보안 업데이트"]
-        if any(k in lower_title for k in strict_vuln):
-            return "취약점·패치"
+        # ② 제약사
+        if any(k in lower_title for k in PHARMA_KEYWORDS):
+            tags.append("제약사")
 
-    return None
+        # ③ 랜섬웨어 (실제 사고만)
+        if any(k in lower_title for k in RANSOM_KEYWORDS) and is_real_incident(lower_title, combined_lower):
+            tags.append("랜섬웨어")
+
+        # ④ 개인정보 유출 (실제 사고·제재만)
+        if any(k in lower_title for k in LEAK_KEYWORDS) and is_real_incident(lower_title, combined_lower):
+            tags.append("개인정보 유출")
+
+        # ⑤ 취약점·패치
+        if security_only:
+            if any(k in lower_title for k in VULN_KEYWORDS) or source_name in ("KISA 취약점정보", "KISA 보호나라"):
+                tags.append("취약점·패치")
+        else:
+            if any(k in lower_title for k in STRICT_VULN_KEYWORDS):
+                tags.append("취약점·패치")
+
+    return tags
 
 
 def parse_rss_datetime(entry) -> datetime:
@@ -377,8 +402,8 @@ def run():
                 continue
 
             source_name = feed_cfg["name"]
-            category = classify(title, source_name, feed_cfg["security_only"], context_text=summary)
-            if not category:
+            tags = evaluate_article(title, source_name, feed_cfg["security_only"], context_text=summary)
+            if tags is None:
                 skipped += 1
                 continue
 
@@ -394,7 +419,8 @@ def run():
                 "title": title[:300],
                 "url": url,
                 "source": source_name[:100],
-                "category": category,
+                "category": tags[0] if tags else "보안 뉴스",
+                "tags": tags,
                 "published_at": pub_dt.isoformat(),
             })
 
@@ -427,7 +453,6 @@ def run():
             if not title or not url:
                 continue
 
-            # 비언론 커뮤니티(에펨코리아·디시 등) 제외
             if any(bad in url.lower() for bad in ("fmkorea.com", "dcinside.com", "clien.net", "ruliweb.com", "ppomppu.co.kr")):
                 continue
 
@@ -435,8 +460,8 @@ def run():
             source_name = resolve_press_name(url, fallback=fallback_source)
             is_sec = source_name in ("데일리시큐", "보안뉴스")
 
-            category = classify(title, source_name, is_sec, context_text=summary)
-            if not category:
+            tags = evaluate_article(title, source_name, is_sec, context_text=summary)
+            if tags is None:
                 skipped += 1
                 continue
 
@@ -452,7 +477,8 @@ def run():
                 "title": title[:300],
                 "url": url,
                 "source": source_name[:100],
-                "category": category,
+                "category": tags[0] if tags else "보안 뉴스",
+                "tags": tags,
                 "published_at": pub_dt.isoformat(),
             })
             bing_added += 1
@@ -466,9 +492,9 @@ def run():
             supabase.table("articles").upsert(
                 rows[i : i + 200], on_conflict="url", ignore_duplicates=True
             ).execute()
-        print(f"[완료] 총 신규 기사 {len(rows)}건 저장 / 미해당·비사고 {skipped}건 제외")
+        print(f"[완료] 총 신규 기사 {len(rows)}건 저장 / 비보안 기사 {skipped}건 제외")
     else:
-        print(f"[안내] 추가할 신규 기사 없음 (미해당·비사고 {skipped}건 제외)")
+        print(f"[안내] 추가할 신규 기사 없음 (비보안 기사 {skipped}건 제외)")
 
     if KEEP_DAYS:
         expire_iso = (now - timedelta(days=KEEP_DAYS)).isoformat()
