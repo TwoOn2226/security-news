@@ -27,7 +27,7 @@ FEEDS = [
         "name": "구글뉴스",
         "url": "https://news.google.com/rss/search",
         "params": {
-            "q": '(해킹 OR "개인정보 유출" OR 랜섬웨어 OR 보안 취약점) -site:dailysecu.com -site:boannews.com when:7d',
+            "q": '(랜섬웨어 OR "개인정보 유출" OR 보안 취약점 OR (제약 해킹) OR (제약 유출)) -site:dailysecu.com -site:boannews.com when:7d',
             "hl": "ko",
             "gl": "KR",
             "ceid": "KR:ko",
@@ -35,7 +35,7 @@ FEEDS = [
     },
 ]
 
-# 1차 차단: 홍보·행사·제품출시·인터뷰 등 제외 키워드 (하나라도 있으면 무조건 수집 제외)
+# 홍보·행사·제품출시·실적 등 제외 키워드
 EXCLUDE_KEYWORDS = [
     "mou", "업무협약", "협약", "세미나", "웨비나", "컨퍼런스", "콘퍼런스", "포럼",
     "심포지엄", "전시회", "박람회", "행사", "개막", "성료", "개최", "참가",
@@ -47,29 +47,29 @@ EXCLUDE_KEYWORDS = [
     "위촉", "발대식",
 ]
 
-# 2차 통과: 실제 보안사고·위협·취약점·제재 핵심 키워드 (하나라도 있어야 수집)
-INCLUDE_KEYWORDS = [
-    # 해킹·공격·악성코드
-    "해킹", "해커", "랜섬웨어", "침해", "악성코드", "멀웨어", "트로이목마", "백도어",
-    "피싱", "스미싱", "보이스피싱", "큐싱", "디도스", "ddos", "apt", "북한",
-    "라자루스", "김수키", "다크웹", "탈취", "위변조", "변조", "무단", "감염",
-    "사이버 공격", "사이버공격", "봇넷", "스파이웨어", "인포스틸러",
-    # 정보유출·사고·과징금
-    "유출", "노출", "개인정보", "보안사고", "보안 사고", "과징금", "과태료",
-    "시정명령", "제재", "개보위", "개인정보위", "수사", "기소", "검거", "장애", "마비",
-    # 취약점·패치·경보
-    "취약점", "제로데이", "0-day", "0day", "cve", "kev", "패치",
-    "보안 업데이트", "보안업데이트", "긴급 업데이트", "rce", "익스플로잇",
-    "경보", "주의보", "권고", "결함",
-]
-
-# 위협 분석·공지 전용 출처 (홍보성 제외 필터만 통과하면 저장)
-TRUSTED_ALERT_SOURCES = {"KISA 보호나라", "KISA 취약점정보", "안랩 ASEC"}
-
+# 4개 카테고리 분류 규칙 (위에서부터 우선 적용)
 CATEGORY_RULES = [
-    ("개인정보 유출", ["개인정보", "유출", "피싱", "스미싱", "보이스피싱", "개보위", "개인정보위", "과징금", "과태료"]),
-    ("취약점", ["취약점", "제로데이", "0-day", "0day", "cve", "kev", "패치", "rce", "보안 업데이트", "보안업데이트", "익스플로잇", "결함"]),
-    ("해킹", ["해킹", "해커", "랜섬웨어", "침해", "악성코드", "멀웨어", "북한", "라자루스", "김수키", "apt", "디도스", "ddos", "사이버 공격", "사이버공격", "다크웹", "탈취", "감염", "백도어"]),
+    ("제약사", [
+        "제약", "약품", "의약품", "약국", "신약",
+        "바이오팜", "바이오로직스", "바이오사이언스", "바이오기업", "바이오텍",
+        "제약바이오", "제약·바이오", "종근당", "한미사이언스", "온라인팜",
+        "유한양행", "녹십자", "셀트리온", "삼성바이오", "sk바이오",
+        "동아에스티", "이노엔", "휴온스",
+    ]),
+    ("랜섬웨어", [
+        "랜섬웨어", "ransomware", "락빗", "lockbit", "클롭", "clop",
+        "킬린", "qilin", "몸값", "파일 암호화", "파일암호화",
+    ]),
+    ("개인정보 유출", [
+        "개인정보", "정보유출", "정보 유출", "유출", "노출",
+        "침해신고", "침해 신고", "개보위", "개인정보위",
+        "과징금", "과태료", "고객정보", "고객 정보", "회원정보", "회원 정보",
+    ]),
+    ("취약점·패치", [
+        "취약점", "제로데이", "0-day", "0day", "cve", "kev", "패치",
+        "보안 업데이트", "보안업데이트", "긴급 업데이트", "rce",
+        "익스플로잇", "결함", "원격코드", "원격 코드", "권고",
+    ]),
 ]
 
 
@@ -78,14 +78,20 @@ def clean_text(raw: str) -> str:
     return html.unescape(text).strip()
 
 
-def is_security_issue(title: str, source_name: str) -> bool:
-    """홍보성 기사를 걸러내고 실제 보안사고·위협·취약점 이슈만 True 반환"""
+def classify(title: str, source_name: str):
+    """홍보성 기사를 제외하고 4개 카테고리 중 하나 반환 (해당 없으면 None)"""
     lower = title.lower()
     if any(k in lower for k in EXCLUDE_KEYWORDS):
-        return False
-    if source_name in TRUSTED_ALERT_SOURCES:
-        return True
-    return any(k in lower for k in INCLUDE_KEYWORDS)
+        return None
+
+    for category, keywords in CATEGORY_RULES:
+        if any(k in lower for k in keywords):
+            return category
+
+    if source_name in ("KISA 취약점정보", "KISA 보호나라"):
+        return "취약점·패치"
+
+    return None
 
 
 def normalize_url(url: str) -> str:
@@ -107,16 +113,6 @@ def normalize_title_key(title: str) -> str:
     return re.sub(r"[^0-9a-zA-Z가-힣]", "", base).lower()
 
 
-def classify(title: str, source_name: str) -> str:
-    if source_name == "KISA 취약점정보":
-        return "취약점"
-    lower = title.lower()
-    for category, keywords in CATEGORY_RULES:
-        if any(k in lower for k in keywords):
-            return category
-    return "보안 뉴스"
-
-
 def parse_datetime(entry) -> datetime:
     t = entry.get("published_parsed") or entry.get("updated_parsed")
     if t:
@@ -130,7 +126,7 @@ def get_recent_title_keys(cutoff_iso: str) -> set:
             supabase.table("articles")
             .select("title")
             .gte("published_at", cutoff_iso)
-            .limit(2000)
+            .limit(500)
             .execute()
         )
         return {normalize_title_key(row["title"]) for row in (res.data or [])}
@@ -145,7 +141,7 @@ def run():
     existing_title_keys = get_recent_title_keys((now - timedelta(days=MAX_AGE_DAYS + 3)).isoformat())
 
     rows = []
-    skipped_noise = 0
+    skipped = 0
     seen_urls = set()
     headers = {"User-Agent": "Mozilla/5.0 (compatible; SecurityNewsAggregator/1.0)"}
 
@@ -179,9 +175,9 @@ def run():
             if feed_cfg["name"] == "구글뉴스" and isinstance(entry.get("source"), dict):
                 source_name = entry["source"].get("title") or "구글뉴스"
 
-            # 보안사고·이슈 필터 적용
-            if not is_security_issue(title, source_name):
-                skipped_noise += 1
+            category = classify(title, source_name)
+            if not category:
+                skipped += 1
                 continue
 
             title_key = normalize_title_key(title)
@@ -196,7 +192,7 @@ def run():
                 "title": title[:300],
                 "url": url,
                 "source": source_name[:100],
-                "category": classify(title, source_name),
+                "category": category,
                 "published_at": pub_dt.isoformat(),
             })
 
@@ -204,9 +200,9 @@ def run():
         supabase.table("articles").upsert(
             rows, on_conflict="url", ignore_duplicates=True
         ).execute()
-        print(f"[완료] 신규 보안이슈 {len(rows)}건 저장 / 홍보·일반기사 {skipped_noise}건 제외")
+        print(f"[완료] 신규 기사 {len(rows)}건 저장 / 미해당·홍보 {skipped}건 제외")
     else:
-        print(f"[안내] 추가할 신규 보안이슈 없음 (홍보·일반기사 {skipped_noise}건 제외)")
+        print(f"[안내] 추가할 신규 기사 없음 (미해당·홍보 {skipped}건 제외)")
 
     if KEEP_DAYS:
         expire_iso = (now - timedelta(days=KEEP_DAYS)).isoformat()
