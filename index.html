@@ -23,12 +23,13 @@
       --skeleton-1: #e2e8f0;
       --skeleton-2: #f1f5f9;
 
-      /* 4개 카테고리 전용 컬러 (라이트) */
-      --c-ransom-bg: #fef2f2; --c-ransom-fg: #dc2626;
-      --c-leak-bg: #fff7ed;   --c-leak-fg: #ea580c;
-      --c-vuln-bg: #f5f3ff;   --c-vuln-fg: #7c3aed;
-      --c-pharma-bg: #ecfdf5; --c-pharma-fg: #059669;
-      --c-etc-bg: #f1f5f9;    --c-etc-fg: #475569;
+      /* 5개 필터 + 기본 배지 컬러 (라이트) */
+      --c-breaking-bg: #dc2626; --c-breaking-fg: #ffffff;
+      --c-ransom-bg: #fef2f2;   --c-ransom-fg: #dc2626;
+      --c-leak-bg: #fff7ed;     --c-leak-fg: #ea580c;
+      --c-vuln-bg: #f5f3ff;     --c-vuln-fg: #7c3aed;
+      --c-pharma-bg: #ecfdf5;   --c-pharma-fg: #059669;
+      --c-etc-bg: #f1f5f9;      --c-etc-fg: #475569;
     }
 
     [data-theme="dark"] {
@@ -47,7 +48,8 @@
       --skeleton-1: #1f2937;
       --skeleton-2: #283548;
 
-      /* 4개 카테고리 전용 컬러 (다크) */
+      /* 5개 필터 + 기본 배지 컬러 (다크) */
+      --c-breaking-bg: #ef4444;              --c-breaking-fg: #ffffff;
       --c-ransom-bg: rgba(239, 68, 68, 0.16);  --c-ransom-fg: #f87171;
       --c-leak-bg: rgba(249, 115, 22, 0.16);   --c-leak-fg: #fdba74;
       --c-vuln-bg: rgba(139, 92, 246, 0.18);   --c-vuln-fg: #c4b5fd;
@@ -138,6 +140,9 @@
     }
     .chip:hover { background: var(--surface-hover); color: var(--text); }
     .chip.active { background: var(--text); color: var(--surface); border-color: var(--text); }
+    .chip[data-cat="단독·속보"]:not(.active) { border-color: rgba(220, 38, 38, 0.35); color: #dc2626; }
+    [data-theme="dark"] .chip[data-cat="단독·속보"]:not(.active) { border-color: rgba(248, 113, 113, 0.35); color: #f87171; }
+    .chip[data-cat="단독·속보"].active { background: #dc2626; color: #ffffff; border-color: #dc2626; }
 
     .meta-actions { display: flex; align-items: center; gap: 10px; }
     .reset-btn {
@@ -160,16 +165,17 @@
     .article:last-child { border-bottom: none; }
     .article:hover { background: var(--surface-hover); }
     .article-body { flex: 1; min-width: 0; }
-    .article-top { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; flex-wrap: wrap; }
+    .article-top { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
     .cat-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700; }
-    .c-ransom { background: var(--c-ransom-bg); color: var(--c-ransom-fg); }
-    .c-leak   { background: var(--c-leak-bg);   color: var(--c-leak-fg); }
-    .c-vuln   { background: var(--c-vuln-bg);   color: var(--c-vuln-fg); }
-    .c-pharma { background: var(--c-pharma-bg); color: var(--c-pharma-fg); }
-    .c-etc    { background: var(--c-etc-bg);    color: var(--c-etc-fg); }
+    .c-breaking { background: var(--c-breaking-bg); color: var(--c-breaking-fg); }
+    .c-ransom   { background: var(--c-ransom-bg);   color: var(--c-ransom-fg); }
+    .c-leak     { background: var(--c-leak-bg);     color: var(--c-leak-fg); }
+    .c-vuln     { background: var(--c-vuln-bg);     color: var(--c-vuln-fg); }
+    .c-pharma   { background: var(--c-pharma-bg);   color: var(--c-pharma-fg); }
+    .c-etc      { background: var(--c-etc-bg);      color: var(--c-etc-fg); }
 
     .new-badge { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 5px; font-size: 10.5px; font-weight: 800; background: #10b981; color: #fff; }
-    .article-source { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); }
+    .article-source { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); margin-left: 2px; }
     .article-dot { color: var(--border-strong); font-size: 12px; }
     .article-time { font-size: 12.5px; color: var(--muted); }
     .article-title { font-size: 15.5px; font-weight: 600; color: var(--text); line-height: 1.48; letter-spacing: -0.015em; word-break: keep-all; }
@@ -228,7 +234,7 @@
       </a>
 
       <div class="top-actions">
-        <div class="live-pill" title="최근 24시간 내 수집된 보안 이슈">
+        <div class="live-pill" title="최근 24시간 내 수집된 보안 기사">
           <span class="live-dot"></span>
           <span class="hide-mobile">24시간</span>
           <span id="recent24hCount">-</span>
@@ -267,12 +273,32 @@
 
         <select id="sourceSelect" class="select-box" aria-label="출처 필터">
           <option value="전체">전체 출처</option>
-          <option value="데일리시큐">데일리시큐</option>
-          <option value="보안뉴스">보안뉴스</option>
-          <option value="KISA 보호나라">KISA 보호나라</option>
-          <option value="KISA 취약점정보">KISA 취약점정보</option>
-          <option value="안랩 ASEC">안랩 ASEC</option>
-          <option value="이스트시큐리티">이스트시큐리티</option>
+          <optgroup label="보안 전문 · 기관">
+            <option value="데일리시큐">데일리시큐</option>
+            <option value="보안뉴스">보안뉴스</option>
+            <option value="KISA 보호나라">KISA 보호나라</option>
+            <option value="KISA 취약점정보">KISA 취약점정보</option>
+            <option value="안랩 ASEC">안랩 ASEC</option>
+            <option value="이스트시큐리티">이스트시큐리티</option>
+          </optgroup>
+          <optgroup label="경제 · 종합 언론">
+            <option value="조선비즈">조선비즈</option>
+            <option value="조선일보">조선일보</option>
+            <option value="연합뉴스">연합뉴스</option>
+            <option value="한국경제">한국경제</option>
+            <option value="매일경제">매일경제</option>
+            <option value="내외경제TV">내외경제TV</option>
+          </optgroup>
+          <optgroup label="IT · 제약 전문">
+            <option value="전자신문">전자신문</option>
+            <option value="지디넷코리아">지디넷코리아</option>
+            <option value="아이뉴스24">아이뉴스24</option>
+            <option value="바이라인네트워크">바이라인네트워크</option>
+            <option value="IT동아">IT동아</option>
+            <option value="히트뉴스">히트뉴스</option>
+            <option value="의학신문">의학신문</option>
+            <option value="헬스경향">헬스경향</option>
+          </optgroup>
         </select>
 
         <select id="sortSelect" class="select-box" aria-label="정렬">
@@ -284,6 +310,7 @@
       <div class="chips-row">
         <div class="chips" id="categoryChips">
           <button class="chip active" data-cat="전체">전체</button>
+          <button class="chip" data-cat="단독·속보">단독·속보</button>
           <button class="chip" data-cat="랜섬웨어">랜섬웨어</button>
           <button class="chip" data-cat="개인정보 유출">개인정보 유출</button>
           <button class="chip" data-cat="취약점·패치">취약점·패치</button>
@@ -364,14 +391,15 @@
       return (Date.now() - new Date(isoString).getTime()) < 6 * 60 * 60 * 1000;
     }
 
-    function getCategoryClass(cat) {
+    function getCategoryClass(tag) {
       const map = {
+        "단독·속보": "c-breaking",
         "랜섬웨어": "c-ransom",
         "개인정보 유출": "c-leak",
         "취약점·패치": "c-vuln",
         "제약사": "c-pharma",
       };
-      return map[cat] || "c-etc";
+      return map[tag] || "c-etc";
     }
 
     function isSafeLink(url) {
@@ -489,10 +517,10 @@
 
       let query = db
         .from("articles")
-        .select("id, title, url, source, category, published_at", { count: "exact" });
+        .select("id, title, url, source, category, tags, published_at", { count: "exact" });
 
       if (currentCategory !== "전체") {
-        query = query.eq("category", currentCategory);
+        query = query.contains("tags", [currentCategory]);
       }
       if (currentSource !== "전체") {
         query = query.eq("source", currentSource);
@@ -542,10 +570,16 @@
         const top = document.createElement("div");
         top.className = "article-top";
 
-        const catBadge = document.createElement("span");
-        catBadge.className = `cat-badge ${getCategoryClass(item.category)}`;
-        catBadge.textContent = item.category;
-        top.appendChild(catBadge);
+        const badges = (Array.isArray(item.tags) && item.tags.length > 0)
+          ? item.tags
+          : ["보안 뉴스"];
+
+        badges.forEach((tag) => {
+          const b = document.createElement("span");
+          b.className = `cat-badge ${getCategoryClass(tag)}`;
+          b.textContent = tag;
+          top.appendChild(b);
+        });
 
         if (isRecent(item.published_at)) {
           const newBadge = document.createElement("span");
