@@ -1,8 +1,9 @@
 import os
 import re
 import html
+import time
 from datetime import datetime, timezone, timedelta
-from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode
+from urllib.parse import urlparse, urlunparse, parse_qsl, parse_qs, urlencode
 import feedparser
 import requests
 from supabase import create_client
@@ -12,53 +13,153 @@ SUPABASE_SERVICE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
 supabase = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)
 
 # 기간 설정
-MAX_AGE_DAYS = 7       # 평상시 수집: 최근 7일 이내 신규 기사만 확인
-KEEP_DAYS = 1095       # DB 보관 기간: 3년 (삭제 원치 않으면 None으로 변경)
+MAX_AGE_DAYS = 30      # 최근 30일 이내 신규 기사 수집 (중복은 자동 무시)
+KEEP_DAYS = 1095       # DB 보관 기간: 3년
 
-# 국내 전용 보안 뉴스·기관 RSS 목록
+# 1) 국내 공식 직통 RSS 목록 (API 키 불필요 · 완전 무료)
 FEEDS = [
-    {"name": "데일리시큐", "url": "https://www.dailysecu.com/rss/allArticle.xml"},
-    {"name": "보안뉴스", "url": "https://www.boannews.com/rss/allArticle.xml"},
-    {"name": "KISA 보호나라", "url": "https://www.boho.or.kr/kr/rss.do?bbsId=B0000133"},
-    {"name": "KISA 취약점정보", "url": "https://www.boho.or.kr/kr/rss.do?bbsId=B0000302"},
-    {"name": "안랩 ASEC", "url": "https://asec.ahnlab.com/ko/feed/"},
-    {"name": "이스트시큐리티", "url": "https://blog.alyac.co.kr/rss"},
-    {
-        "name": "구글뉴스",
-        "url": "https://news.google.com/rss/search",
-        "params": {
-            "q": '(랜섬웨어 OR "개인정보 유출" OR 보안 취약점 OR (제약 해킹) OR (제약 유출)) -site:dailysecu.com -site:boannews.com when:7d',
-            "hl": "ko",
-            "gl": "KR",
-            "ceid": "KR:ko",
-        },
-    },
+    # --- 보안 전문 매체 & 기관 ---
+    {"name": "데일리시큐", "url": "https://www.dailysecu.com/rss/allArticle.xml", "security_only": True},
+    {"name": "보안뉴스", "url": "https://www.boannews.com/rss/allArticle.xml", "security_only": True},
+    {"name": "KISA 보호나라", "url": "https://www.boho.or.kr/kr/rss.do?bbsId=B0000133", "security_only": True},
+    {"name": "KISA 취약점정보", "url": "https://www.boho.or.kr/kr/rss.do?bbsId=B0000302", "security_only": True},
+    {"name": "안랩 ASEC", "url": "https://asec.ahnlab.com/ko/feed/", "security_only": True},
+    {"name": "이스트시큐리티", "url": "https://blog.alyac.co.kr/rss", "security_only": True},
+
+    # --- 주요 경제지 & 종합 언론 ---
+    {"name": "조선비즈", "url": "https://biz.chosun.com/arc/outboundfeeds/rss/?outputType=xml", "security_only": False},
+    {"name": "조선일보", "url": "https://www.chosun.com/arc/outboundfeeds/rss/?outputType=xml", "security_only": False},
+    {"name": "연합뉴스", "url": "https://www.yna.co.kr/rss/news.xml", "security_only": False},
+    {"name": "한국경제", "url": "https://www.hankyung.com/feed/all-news", "security_only": False},
+    {"name": "매일경제", "url": "https://www.mk.co.kr/rss/40300001/", "security_only": False},
+    {"name": "내외경제TV", "url": "https://www.nbntv.co.kr/rss/allArticle.xml", "security_only": False},
+
+    # --- IT 전문 매체 ---
+    {"name": "전자신문", "url": "https://rss.etnews.com/Section901.xml", "security_only": False},
+    {"name": "지디넷코리아", "url": "https://feeds.feedburner.com/zdkorea", "security_only": False},
+    {"name": "아이뉴스24", "url": "https://www.inews24.com/rss/news_all.xml", "security_only": False},
+    {"name": "바이라인네트워크", "url": "https://byline.network/feed/", "security_only": False},
+    {"name": "IT동아", "url": "https://it.donga.com/feeds/rss/", "security_only": False},
+
+    # --- 제약·의약 전문 매체 ---
+    {"name": "히트뉴스", "url": "https://www.hitnews.co.kr/rss/allArticle.xml", "security_only": False},
+    {"name": "의학신문", "url": "https://www.bosa.co.kr/rss/allArticle.xml", "security_only": False},
+    {"name": "헬스경향", "url": "https://www.k-health.com/rss/allArticle.xml", "security_only": False},
 ]
 
-# 홍보·행사·제품출시·실적 등 제외 키워드
+# 2) Bing 뉴스 검색 RSS (무료·무인증 / 위 20개 외 언론사 보완용)
+BING_QUERIES = [
+    "개인정보 유출",
+    "랜섬웨어 피해",
+    "제약 개인정보 유출",
+    "제약 해킹 침해",
+    "비인가 접근 유출",
+]
+
+DOMAIN_TO_PRESS = {
+    "dailysecu.com": "데일리시큐",
+    "boannews.com": "보안뉴스",
+    "biz.chosun.com": "조선비즈",
+    "chosun.com": "조선일보",
+    "it.chosun.com": "IT조선",
+    "nbntv.co.kr": "내외경제TV",
+    "yna.co.kr": "연합뉴스",
+    "newsis.com": "뉴시스",
+    "news1.kr": "뉴스1",
+    "hankyung.com": "한국경제",
+    "mk.co.kr": "매일경제",
+    "sedaily.com": "서울경제",
+    "mt.co.kr": "머니투데이",
+    "edaily.co.kr": "이데일리",
+    "asiae.co.kr": "아시아경제",
+    "fnnews.com": "파이낸셜뉴스",
+    "heraldcorp.com": "헤럴드경제",
+    "etnews.com": "전자신문",
+    "zdnet.co.kr": "지디넷코리아",
+    "ddaily.co.kr": "디지털데일리",
+    "dt.co.kr": "디지털타임스",
+    "inews24.com": "아이뉴스24",
+    "bloter.net": "블로터",
+    "byline.network": "바이라인네트워크",
+    "it.donga.com": "IT동아",
+    "joongang.co.kr": "중앙일보",
+    "donga.com": "동아일보",
+    "hani.co.kr": "한겨레",
+    "khan.co.kr": "경향신문",
+    "hankookilbo.com": "한국일보",
+    "sbs.co.kr": "SBS",
+    "kbs.co.kr": "KBS",
+    "imbc.com": "MBC",
+    "jtbc.co.kr": "JTBC",
+    "ytn.co.kr": "YTN",
+    "dailypharm.com": "데일리팜",
+    "medipana.com": "메디파나뉴스",
+    "yakup.com": "약업신문",
+    "hitnews.co.kr": "히트뉴스",
+    "k-health.com": "헬스경향",
+    "bosa.co.kr": "의학신문",
+}
+
+# 전체 공통 제외 키워드 (홍보·행사·인증 획득·주가·임상 등)
 EXCLUDE_KEYWORDS = [
     "mou", "업무협약", "협약", "세미나", "웨비나", "컨퍼런스", "콘퍼런스", "포럼",
     "심포지엄", "전시회", "박람회", "행사", "개막", "성료", "개최", "참가",
-    "출시", "신제품", "론칭", "런칭", "수상", "표창", "인증 획득", "특허",
+    "출시", "신제품", "론칭", "런칭", "수상", "표창", "특허",
+    "인증 획득", "인증 취득", "인증 동시", "정보보호 인증", "국제표준", "최초로",
     "채용", "인사발령", "취임", "승진", "이벤트", "프로모션", "할인", "모집",
     "교육", "워크숍", "아카데미", "경진대회", "해커톤", "공모전", "캠페인",
     "기부", "후원", "인터뷰", "[기고]", "[칼럼]", "[사설]", "[인사]", "[부고]",
     "창립", "기념", "매출", "영업이익", "상장", "투자 유치", "총판", "조달",
-    "위촉", "발대식",
+    "위촉", "발대식", "주가", "목표가", "실적", "임상", "허가", "승인", "품목허가",
+]
+
+# 랜섬웨어·개인정보 유출 전용: 예방·동향·솔루션·법안 기사 차단
+NON_INCIDENT_KEYWORDS = [
+    "예방", "방지", "방어", "대응 방안", "대응방안", "대응 전략", "대응전략",
+    "대응 가이드", "보안 수칙", "수칙", "동향", "보고서", "리포트", "전망", "트렌드",
+    "설문", "실태조사", "인식조사", "모의훈련", "대응훈련", "솔루션", "백신",
+    "가이드라인", "안내서", "매뉴얼", "법안", "개정안", "입법예고", "보험", "특약",
+    "체크리스트", "총정리", "주의 당부", "막는 법", "막으려면", "어떻게 막",
+    "대비해야", "강화해야",
+]
+
+# 실제 사고 발생·피해·제재 증거 시그널
+INCIDENT_EVIDENCE_KEYWORDS = [
+    "피해", "감염", "뚫려", "뚫린", "털려", "털린", "당해", "당한",
+    "공격당", "공격받", "공격으로", "침해", "침입", "비인가", "탈취",
+    "마비", "중단", "장애", "암호화", "협박", "몸값", "다크웹", "명단", "배후",
+    "유출돼", "유출된", "유출 사고", "유출사고", "유출 확인", "유출 정황",
+    "유출 가능성", "유출 의혹", "유출 통지", "유출 공지", "유출 사태",
+    "유출 파장", "유출 논란", "유출 신고", "노출돼", "노출된", "노출 사고",
+    "과징금", "과태료", "시정명령", "제재", "처분",
+    "수사", "조사 착수", "압수수색", "검거", "기소", "고발", "피소",
+    "소송", "배상", "사과", "자진신고", "사태", "파장", "발생", "해킹",
+]
+
+INCIDENT_SCALE_RE = re.compile(
+    r"[0-9]+(만|천|억)?[0-9,]*\s*(건|명|여건|여명|원|달러|gb|tb)", re.IGNORECASE
+)
+
+# 일반 언론 제약사 기사 필터용: 보안사고 동시 확인 키워드
+SECURITY_INCIDENT_WORDS = [
+    "해킹", "해커", "랜섬웨어", "유출", "노출", "침해", "침입", "비인가",
+    "악성코드", "멀웨어", "피싱", "스미싱", "디도스", "ddos", "사이버 공격",
+    "사이버공격", "탈취", "변조", "감염", "다크웹", "취약점", "제로데이",
+    "cve", "패치", "과징금", "과태료", "개보위", "개인정보위", "보안 비상",
+    "보안사고", "보안 사고", "개인정보",
 ]
 
 # 4개 카테고리 분류 규칙 (위에서부터 우선 적용)
 CATEGORY_RULES = [
     ("제약사", [
-        # 1) 공통 접미사 (OO제약, OO약품, OO파마, OO바이오팜 등 국내 제약·바이오사 250여 곳 자동 포괄)
+        # 1) 공통 접미사
         "제약", "약품", "의약품", "약국", "신약", "파마",
         "바이오팜", "바이오로직스", "바이오사이언스", "바이오텍",
         "생명과학", "테라퓨틱", "제약바이오", "제약·바이오",
-
-        # 2) 접미사가 없는 국내 전통·중견 제약사 및 지주사·계열사
+        # 2) 국내 전통·중견 제약사 및 지주사·계열사
         "유한양행", "유한화학", "종근당", "녹십자",
         "gc셀", "지씨셀", "gc지놈", "gc케어", "gc웰빙",
-        "한미사이언스", "온라인팜", "제이브이엠",
+        "한미사이언스", "한미그룹", "온라인팜", "제이브이엠",
         "대웅", "동아쏘시오", "동아에스티", "동아st", "에스티팜",
         "hk이노엔", "이노엔", "jw홀딩스", "jw중외", "jw메디칼",
         "휴온스", "휴메딕스", "일동홀딩스", "아이디언스",
@@ -66,9 +167,8 @@ CATEGORY_RULES = [
         "제뉴원사이언스", "팜젠사이언스", "알보젠코리아",
         "한국콜마", "콜마비앤에이치", "한국코러스", "한국비엠아이", "한국비엔씨",
         "한국알콘", "메디카코리아", "풍림무약", "대봉엘에스",
-        "디에이치피코리아", "우신라보타치", "비보존", "다임바이오",
-
-        # 3) 국내 주요 바이오·백신·톡신·진단·원료의약품 기업
+        "디에이치피코리아", "우신라보타치", "비보존", "다임바이오", "힐리언스",
+        # 3) 국내 바이오·백신·진단·원료 기업
         "셀트리온", "삼성바이오", "sk케미칼", "sk플라즈마", "sk바사", "lg생명과학",
         "휴젤", "메디톡스", "알테오젠", "리가켐바이오", "레고켐바이오", "에이비엘바이오",
         "펩트론", "오스코텍", "유틸렉스", "바이넥스", "네이처셀", "메지온", "케어젠",
@@ -80,11 +180,9 @@ CATEGORY_RULES = [
         "대한뉴팜", "코미팜", "하이텍팜", "나노팜", "극동에치팜",
         "테라젠이텍스", "크리스탈지노믹스", "프레스티지바이오", "드림씨아이에스",
         "삼양바이오", "에이치엘비",
-
-        # 4) 국내 주요 의약품 도매·유통사
+        # 4) 의약품 유통사
         "지오영", "복산나이스", "티제이팜", "엠제이팜",
-
-        # 5) 글로벌·외국계 대기업 제약사 (미국·유럽·일본)
+        # 5) 글로벌·외국계 대기업 제약사
         "화이자", "pfizer", "노바티스", "novartis", "로슈", "roche",
         "머크", "한국msd", "merck", "아스트라제네카", "astrazeneca",
         "사노피", "sanofi", "얀센", "janssen", "존슨앤드존슨", "존슨앤존슨",
@@ -108,7 +206,7 @@ CATEGORY_RULES = [
     ]),
     ("개인정보 유출", [
         "개인정보", "정보유출", "정보 유출", "유출", "노출",
-        "침해신고", "침해 신고", "개보위", "개인정보위",
+        "침해신고", "침해 신고", "비인가 접근", "개보위", "개인정보위",
         "과징금", "과태료", "고객정보", "고객 정보", "회원정보", "회원 정보",
     ]),
     ("취약점·패치", [
@@ -121,28 +219,27 @@ CATEGORY_RULES = [
 
 def clean_text(raw: str) -> str:
     text = re.sub(r"<[^>]+>", "", raw or "")
-    return html.unescape(text).strip()
+    text = html.unescape(text)
+    return re.sub(r"\s+", " ", text).strip()
 
 
-def classify(title: str, source_name: str):
-    """홍보성 기사를 제외하고 4개 카테고리 중 하나 반환 (해당 없으면 None)"""
-    lower = title.lower()
-    if any(k in lower for k in EXCLUDE_KEYWORDS):
-        return None
-
-    for category, keywords in CATEGORY_RULES:
-        if any(k in lower for k in keywords):
-            return category
-
-    if source_name in ("KISA 취약점정보", "KISA 보호나라"):
-        return "취약점·패치"
-
-    return None
+def unwrap_bing_url(url: str) -> str:
+    """Bing 뉴스 리다이렉트 링크에서 실제 원문 언론사 URL만 추출"""
+    try:
+        parsed = urlparse(url)
+        if "bing.com" in parsed.netloc.lower() and "apiclick" in parsed.path.lower():
+            qs = parse_qs(parsed.query)
+            if "url" in qs and qs["url"]:
+                return qs["url"][0]
+    except Exception:
+        pass
+    return url
 
 
 def normalize_url(url: str) -> str:
     try:
-        parsed = urlparse(url.strip())
+        url = unwrap_bing_url(url.strip())
+        parsed = urlparse(url)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             return ""
         clean_query = [
@@ -154,12 +251,70 @@ def normalize_url(url: str) -> str:
         return ""
 
 
+def resolve_press_name(url: str, fallback: str = "국내 언론") -> str:
+    try:
+        host = urlparse(url).netloc.lower()
+        if host.startswith("www."):
+            host = host[4:]
+        for domain, name in DOMAIN_TO_PRESS.items():
+            if host == domain or host.endswith("." + domain):
+                return name
+        return fallback or host or "국내 언론"
+    except Exception:
+        return fallback or "국내 언론"
+
+
 def normalize_title_key(title: str) -> str:
     base = re.sub(r"\s+-\s+[^-]+$", "", title)
     return re.sub(r"[^0-9a-zA-Z가-힣]", "", base).lower()
 
 
-def parse_datetime(entry) -> datetime:
+def is_real_incident(lower_title: str, combined_lower: str) -> bool:
+    if any(k in lower_title for k in NON_INCIDENT_KEYWORDS):
+        return False
+    if INCIDENT_SCALE_RE.search(combined_lower):
+        return True
+    return any(k in combined_lower for k in INCIDENT_EVIDENCE_KEYWORDS)
+
+
+def classify(title: str, source_name: str, security_only: bool, context_text: str = ""):
+    lower_title = title.lower()
+    if any(k in lower_title for k in EXCLUDE_KEYWORDS):
+        return None
+
+    combined_lower = f"{lower_title} {context_text.lower()}"
+
+    # 1순위: 제약사 (일반·제약 언론일 경우 반드시 보안사고 단어가 동시 포함되어야 통과)
+    pharma_keywords = CATEGORY_RULES[0][1]
+    if any(k in lower_title for k in pharma_keywords):
+        if security_only or any(s in combined_lower for s in SECURITY_INCIDENT_WORDS):
+            return "제약사"
+        return None
+
+    # 2순위: 랜섬웨어 (실제 사고 기사만 통과)
+    ransom_keywords = CATEGORY_RULES[1][1]
+    if any(k in lower_title for k in ransom_keywords):
+        return "랜섬웨어" if is_real_incident(lower_title, combined_lower) else None
+
+    # 3순위: 개인정보 유출 (실제 사고·제재 기사만 통과)
+    leak_keywords = CATEGORY_RULES[2][1]
+    if any(k in lower_title for k in leak_keywords):
+        return "개인정보 유출" if is_real_incident(lower_title, combined_lower) else None
+
+    # 4순위: 취약점·패치 (일반 언론에서는 '취약점/제로데이/CVE/보안 업데이트' 등 명확한 용어만 통과)
+    vuln_keywords = CATEGORY_RULES[3][1]
+    if security_only:
+        if any(k in lower_title for k in vuln_keywords) or source_name in ("KISA 취약점정보", "KISA 보호나라"):
+            return "취약점·패치"
+    else:
+        strict_vuln = ["보안 취약점", "제로데이", "0-day", "cve-", "긴급 패치", "보안 패치", "보안 업데이트"]
+        if any(k in lower_title for k in strict_vuln):
+            return "취약점·패치"
+
+    return None
+
+
+def parse_rss_datetime(entry) -> datetime:
     t = entry.get("published_parsed") or entry.get("updated_parsed")
     if t:
         return datetime(*t[:6], tzinfo=timezone.utc)
@@ -172,7 +327,7 @@ def get_recent_title_keys(cutoff_iso: str) -> set:
             supabase.table("articles")
             .select("title")
             .gte("published_at", cutoff_iso)
-            .limit(500)
+            .limit(1500)
             .execute()
         )
         return {normalize_title_key(row["title"]) for row in (res.data or [])}
@@ -189,39 +344,40 @@ def run():
     rows = []
     skipped = 0
     seen_urls = set()
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; SecurityNewsAggregator/1.0)"}
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        ),
+        "Accept-Language": "ko-KR,ko;q=0.9",
+    }
 
+    # 1. 국내 공식 직통 RSS 20곳 수집
     for feed_cfg in FEEDS:
         try:
-            resp = requests.get(
-                feed_cfg["url"],
-                params=feed_cfg.get("params"),
-                headers=headers,
-                timeout=15,
-            )
+            resp = requests.get(feed_cfg["url"], headers=headers, timeout=15)
             resp.raise_for_status()
             parsed = feedparser.parse(resp.content)
         except Exception as e:
-            print(f"[경고] {feed_cfg['name']} 수집 실패: {e}")
+            print(f"[경고] {feed_cfg['name']} RSS 실패: {e}")
             continue
 
-        for entry in parsed.entries[:30]:
-            pub_dt = parse_datetime(entry)
+        limit = 30 if feed_cfg["security_only"] else 80
+        for entry in parsed.entries[:limit]:
+            pub_dt = parse_rss_datetime(entry)
             if pub_dt < cutoff_dt:
                 continue
             if pub_dt > now + timedelta(minutes=10):
                 pub_dt = now
 
             title = clean_text(entry.get("title", ""))
+            summary = clean_text(entry.get("summary") or entry.get("description") or "")
             url = normalize_url(entry.get("link") or "")
             if not title or not url:
                 continue
 
             source_name = feed_cfg["name"]
-            if feed_cfg["name"] == "구글뉴스" and isinstance(entry.get("source"), dict):
-                source_name = entry["source"].get("title") or "구글뉴스"
-
-            category = classify(title, source_name)
+            category = classify(title, source_name, feed_cfg["security_only"], context_text=summary)
             if not category:
                 skipped += 1
                 continue
@@ -242,13 +398,77 @@ def run():
                 "published_at": pub_dt.isoformat(),
             })
 
+    # 2. Bing 뉴스 검색 RSS (무료·무인증 보완 수집)
+    bing_added = 0
+    for q in BING_QUERIES:
+        try:
+            resp = requests.get(
+                "https://www.bing.com/news/search",
+                params={"q": q, "format": "rss", "mkt": "ko-KR", "setlang": "ko-KR"},
+                headers=headers,
+                timeout=15,
+            )
+            resp.raise_for_status()
+            parsed = feedparser.parse(resp.content)
+        except Exception as e:
+            print(f"[경고] Bing 뉴스('{q}') 실패: {e}")
+            continue
+
+        for entry in parsed.entries[:30]:
+            pub_dt = parse_rss_datetime(entry)
+            if pub_dt < cutoff_dt:
+                continue
+            if pub_dt > now + timedelta(minutes=10):
+                pub_dt = now
+
+            title = clean_text(entry.get("title", ""))
+            summary = clean_text(entry.get("summary") or entry.get("description") or "")
+            url = normalize_url(entry.get("link") or "")
+            if not title or not url:
+                continue
+
+            # 비언론 커뮤니티(에펨코리아·디시 등) 제외
+            if any(bad in url.lower() for bad in ("fmkorea.com", "dcinside.com", "clien.net", "ruliweb.com", "ppomppu.co.kr")):
+                continue
+
+            fallback_source = clean_text(entry.get("news_source") or "")
+            source_name = resolve_press_name(url, fallback=fallback_source)
+            is_sec = source_name in ("데일리시큐", "보안뉴스")
+
+            category = classify(title, source_name, is_sec, context_text=summary)
+            if not category:
+                skipped += 1
+                continue
+
+            title_key = normalize_title_key(title)
+            if url in seen_urls or (title_key and title_key in existing_title_keys):
+                continue
+
+            seen_urls.add(url)
+            if title_key:
+                existing_title_keys.add(title_key)
+
+            rows.append({
+                "title": title[:300],
+                "url": url,
+                "source": source_name[:100],
+                "category": category,
+                "published_at": pub_dt.isoformat(),
+            })
+            bing_added += 1
+
+        time.sleep(0.4)
+
+    print(f"[Bing RSS] 신규 {bing_added}건 확보")
+
     if rows:
-        supabase.table("articles").upsert(
-            rows, on_conflict="url", ignore_duplicates=True
-        ).execute()
-        print(f"[완료] 신규 기사 {len(rows)}건 저장 / 미해당·홍보 {skipped}건 제외")
+        for i in range(0, len(rows), 200):
+            supabase.table("articles").upsert(
+                rows[i : i + 200], on_conflict="url", ignore_duplicates=True
+            ).execute()
+        print(f"[완료] 총 신규 기사 {len(rows)}건 저장 / 미해당·비사고 {skipped}건 제외")
     else:
-        print(f"[안내] 추가할 신규 기사 없음 (미해당·홍보 {skipped}건 제외)")
+        print(f"[안내] 추가할 신규 기사 없음 (미해당·비사고 {skipped}건 제외)")
 
     if KEEP_DAYS:
         expire_iso = (now - timedelta(days=KEEP_DAYS)).isoformat()
