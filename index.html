@@ -145,6 +145,9 @@
       display: flex; align-items: center; justify-content: space-between;
       gap: 10px; flex-wrap: wrap;
     }
+    .chips-group {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    }
     .chips { display: flex; gap: 7px; flex-wrap: wrap; }
     .chip {
       height: 33px; padding: 0 14px; border-radius: 999px;
@@ -156,6 +159,36 @@
     .chip[data-cat="단독·속보"]:not(.active) { border-color: rgba(220, 38, 38, 0.35); color: #dc2626; }
     [data-theme="dark"] .chip[data-cat="단독·속보"]:not(.active) { border-color: rgba(248, 113, 113, 0.35); color: #f87171; }
     .chip[data-cat="단독·속보"].active { background: #dc2626; color: #ffffff; border-color: #dc2626; }
+
+    /* AND / OR 전환 토글 (2개 이상 선택 시 표시) */
+    .mode-toggle {
+      display: none;
+      align-items: center;
+      padding: 2px;
+      border-radius: 9px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+    .mode-toggle.visible { display: inline-flex; }
+    .mode-btn {
+      height: 27px;
+      padding: 0 9px;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .mode-btn:hover:not(.active) { color: var(--text); }
+    .mode-btn.active {
+      background: var(--primary);
+      color: #ffffff;
+      box-shadow: 0 1px 2px rgba(37, 99, 235, 0.25);
+    }
 
     .meta-actions { display: flex; align-items: center; gap: 10px; }
     .reset-btn {
@@ -346,13 +379,20 @@
       </div>
 
       <div class="chips-row">
-        <div class="chips" id="categoryChips">
-          <button class="chip active" data-cat="전체">전체</button>
-          <button class="chip" data-cat="단독·속보">단독·속보</button>
-          <button class="chip" data-cat="랜섬웨어">랜섬웨어</button>
-          <button class="chip" data-cat="개인정보 유출">개인정보 유출</button>
-          <button class="chip" data-cat="취약점·패치">취약점·패치</button>
-          <button class="chip" data-cat="제약사">제약사</button>
+        <div class="chips-group">
+          <div class="chips" id="categoryChips">
+            <button class="chip active" data-cat="전체">전체</button>
+            <button class="chip" data-cat="단독·속보">단독·속보</button>
+            <button class="chip" data-cat="랜섬웨어">랜섬웨어</button>
+            <button class="chip" data-cat="개인정보 유출">개인정보 유출</button>
+            <button class="chip" data-cat="취약점·패치">취약점·패치</button>
+            <button class="chip" data-cat="제약사">제약사</button>
+          </div>
+
+          <div class="mode-toggle" id="modeToggle" role="group" aria-label="다중 필터 조건">
+            <button type="button" class="mode-btn active" data-mode="AND" title="선택한 태그를 모두 포함한 기사">모두 포함</button>
+            <button type="button" class="mode-btn" data-mode="OR" title="선택한 태그 중 하나라도 포함한 기사">하나라도</button>
+          </div>
         </div>
 
         <div class="meta-actions">
@@ -378,7 +418,8 @@
     const PAGE_SIZE = 20;
     let currentPage = 1;
     let totalCount = 0;
-    let currentCategory = "전체";
+    let selectedCategories = []; // 빈 배열 = 전체
+    let filterMode = "AND";      // "AND"(모두 포함) | "OR"(하나라도)
     let currentSource = "전체";
     let currentPeriod = "all";
     let currentKeyword = "";
@@ -390,6 +431,7 @@
     const paginationBar = document.getElementById("paginationBar");
     const refreshBtn = document.getElementById("refreshBtn");
     const resetBtn = document.getElementById("resetBtn");
+    const modeToggle = document.getElementById("modeToggle");
     const themeBtn = document.getElementById("themeBtn");
     const themeIcon = document.getElementById("themeIcon");
     const clockDateEl = document.getElementById("clockDate");
@@ -467,9 +509,25 @@
       }
     }
 
+    function syncCategoryUI() {
+      document.querySelectorAll("#categoryChips .chip").forEach((c) => {
+        const cat = c.dataset.cat;
+        if (cat === "전체") {
+          c.classList.toggle("active", selectedCategories.length === 0);
+        } else {
+          c.classList.toggle("active", selectedCategories.includes(cat));
+        }
+      });
+
+      modeToggle.classList.toggle("visible", selectedCategories.length >= 2);
+      document.querySelectorAll("#modeToggle .mode-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.mode === filterMode);
+      });
+    }
+
     function updateResetVisibility() {
       const hasFilter =
-        currentCategory !== "전체" ||
+        selectedCategories.length > 0 ||
         currentSource !== "전체" ||
         currentPeriod !== "all" ||
         currentKeyword.trim() !== "" ||
@@ -479,7 +537,8 @@
 
     function resetAllFilters() {
       currentPage = 1;
-      currentCategory = "전체";
+      selectedCategories = [];
+      filterMode = "AND";
       currentSource = "전체";
       currentPeriod = "all";
       currentKeyword = "";
@@ -489,7 +548,7 @@
       document.getElementById("periodSelect").value = "all";
       document.getElementById("sourceSelect").value = "전체";
       document.getElementById("sortSelect").value = "latest";
-      document.querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c.dataset.cat === "전체"));
+      syncCategoryUI();
 
       loadNews();
     }
@@ -575,9 +634,16 @@
         .from("articles")
         .select("id, title, url, source, category, tags, published_at", { count: "exact" });
 
-      if (currentCategory !== "전체") {
-        query = query.contains("tags", [currentCategory]);
+      if (selectedCategories.length === 1) {
+        query = query.contains("tags", selectedCategories);
+      } else if (selectedCategories.length >= 2) {
+        if (filterMode === "AND") {
+          query = query.contains("tags", selectedCategories);
+        } else {
+          query = query.overlaps("tags", selectedCategories);
+        }
       }
+
       if (currentSource !== "전체") {
         query = query.eq("source", currentSource);
       }
@@ -718,9 +784,31 @@
     document.getElementById("categoryChips").addEventListener("click", (e) => {
       const btn = e.target.closest(".chip");
       if (!btn) return;
-      document.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
-      btn.classList.add("active");
-      currentCategory = btn.dataset.cat;
+      const cat = btn.dataset.cat;
+
+      if (cat === "전체") {
+        selectedCategories = [];
+      } else {
+        const idx = selectedCategories.indexOf(cat);
+        if (idx >= 0) {
+          selectedCategories.splice(idx, 1);
+        } else {
+          selectedCategories.push(cat);
+        }
+      }
+
+      syncCategoryUI();
+      currentPage = 1;
+      loadNews();
+    });
+
+    modeToggle.addEventListener("click", (e) => {
+      const btn = e.target.closest(".mode-btn");
+      if (!btn) return;
+      const nextMode = btn.dataset.mode;
+      if (filterMode === nextMode) return;
+      filterMode = nextMode;
+      syncCategoryUI();
       currentPage = 1;
       loadNews();
     });
