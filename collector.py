@@ -13,8 +13,11 @@ SUPABASE_SERVICE_KEY = os.environ["SUPABASE_SERVICE_KEY"]
 supabase = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)
 
 # 기간 설정
-MAX_AGE_DAYS = 30      # 최근 30일 이내 신규 기사 수집 (중복은 자동 무시)
-KEEP_DAYS = 1095       # DB 보관 기간: 3년
+MAX_AGE_DAYS = 30      # 일반 RSS/Bing 수집 기간 (최근 30일)
+KEEP_DAYS = 1095       # DB 보관 기간 및 CISA KEV 최초 수집 기간 (3년)
+
+CISA_KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+OFFICIAL_VULN_SOURCES = {"KISA 보호나라", "KISA 취약점정보", "CISA KEV"}
 
 # 1) 국내 공식 직통 RSS 목록 (API 키 불필요 · 완전 무료)
 FEEDS = [
@@ -232,16 +235,6 @@ LEAK_KEYWORDS = [
     "과징금", "과태료", "고객정보", "고객 정보", "회원정보", "회원 정보",
 ]
 
-VULN_KEYWORDS = [
-    "취약점", "제로데이", "0-day", "0day", "cve", "kev", "패치",
-    "보안 업데이트", "보안업데이트", "긴급 업데이트", "rce",
-    "익스플로잇", "결함", "원격코드", "원격 코드", "권고",
-]
-
-STRICT_VULN_KEYWORDS = [
-    "보안 취약점", "제로데이", "0-day", "cve-", "긴급 패치", "보안 패치", "보안 업데이트",
-]
-
 
 def clean_text(raw: str) -> str:
     text = re.sub(r"<[^>]+>", "", raw or "")
@@ -306,7 +299,7 @@ def evaluate_article(title: str, source_name: str, security_only: bool, context_
     """
     - 보안 전문지(security_only=True): 전체 기사 모두 수집
     - 일반/제약/방송 언론(security_only=False): 보안 관련 기사만 수집
-    - 필터 태그(tags): 실제 사고·단독·취약점·제약사 조건을 만족할 때만 다중 부여
+    - '취약점·패치' 태그는 공식 출처(KISA 보호나라, KISA 취약점정보, CISA KEV)에만 부여
     """
     lower_title = title.lower()
     lower_ctx = context_text.lower()
@@ -335,7 +328,7 @@ def evaluate_article(title: str, source_name: str, security_only: bool, context_
         if any(k in lower_title for k in RANSOM_KEYWORDS) and is_real_incident(lower_title, combined_lower):
             tags.append("랜섬웨어")
 
-        # ④ 개인정보 유출 (제목에 유출 키워드가 있거나, 제목이 해킹·침해이고 요약문에 개인정보 유출이 있는 실제 사고)
+        # ④ 개인정보 유출 (제목 유출 또는 해킹 제목 + 요약문 개인정보 유출)
         has_leak_in_title = any(k in lower_title for k in LEAK_KEYWORDS)
         has_leak_in_summary = (
             any(k in lower_title for k in ("해킹", "침해", "침입", "비인가", "사이버 공격", "사이버공격"))
@@ -345,13 +338,9 @@ def evaluate_article(title: str, source_name: str, security_only: bool, context_
         if (has_leak_in_title or has_leak_in_summary) and is_real_incident(lower_title, combined_lower):
             tags.append("개인정보 유출")
 
-        # ⑤ 취약점·패치
-        if security_only:
-            if any(k in lower_title for k in VULN_KEYWORDS) or source_name in ("KISA 취약점정보", "KISA 보호나라"):
-                tags.append("취약점·패치")
-        else:
-            if any(k in lower_title for k in STRICT_VULN_KEYWORDS):
-                tags.append("취약점·패치")
+        # ⑤ 취약점·패치 (공식 출처인 KISA 보호나라 / KISA 취약점정보 / CISA KEV 전용)
+        if source_name in OFFICIAL_VULN_SOURCES:
+            tags.append("취약점·패치")
 
     return tags
 
@@ -378,6 +367,93 @@ def get_recent_title_keys(cutoff_iso: str) -> set:
         return set()
 
 
+def get_existing_cisa_urls() -> set:
+    """이미 DB에 저장된 CISA KEV URL 목록 조회 (중복 쓰기 방지)"""
+    urls = set()
+    try:
+        offset = 0
+        while True:
+            res = (
+                supabase.table("articles")
+                .select("url")
+                .eq("source", "CISA KEV")
+                .range(offset, offset + 999)
+                .execute()
+            )
+            batch = res.data or []
+            for row in batch:
+                urls.add(row["url"])
+            if len(batch) < 1000:
+                break
+            offset += 1000
+    except Exception as e:
+        print(f"[경고] 기존 CISA KEV 조회 실패: {e}")
+    return urls
+
+
+def fetch_cisa_kev(now: datetime, headers: dict, seen_urls: set) -> list:
+    """미국 CISA KEV 공식 JSON 카탈로그 수집 (최초 실행 시 3년 치 자동 적재, 이후 신규만 추가)"""
+    rows = []
+    cutoff_dt = now - timedelta(days=KEEP_DAYS if KEEP_DAYS else 1095)
+    existing_cisa_urls = get_existing_cisa_urls()
+
+    try:
+        resp = requests.get(CISA_KEV_URL, headers=headers, timeout=20)
+        resp.raise_for_status()
+        vulns = resp.json().get("vulnerabilities", [])
+    except Exception as e:
+        print(f"[경고] CISA KEV 수집 실패: {e}")
+        return []
+
+    for item in vulns:
+        cve_id = (item.get("cveID") or "").strip()
+        date_added = (item.get("dateAdded") or "").strip()
+        if not cve_id or not date_added:
+            continue
+
+        try:
+            # UTC 00:00 = 한국시간 당일 09:00으로 저장해 날짜 표기 일치
+            pub_dt = datetime.strptime(date_added, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+
+        if pub_dt < cutoff_dt:
+            continue
+        if pub_dt > now:
+            pub_dt = now
+
+        url = f"https://nvd.nist.gov/vuln/detail/{cve_id}"
+        if url in existing_cisa_urls or url in seen_urls:
+            continue
+
+        vendor = clean_text(item.get("vendorProject") or "")
+        product = clean_text(item.get("product") or "")
+        vuln_name = clean_text(item.get("vulnerabilityName") or "")
+        ransom_use = (item.get("knownRansomwareCampaignUse") or "").strip().lower()
+
+        if vendor and product and product.lower().startswith(vendor.lower()):
+            target = product
+        else:
+            target = f"{vendor} {product}".strip()
+
+        title = f"[{cve_id}] {target} - {vuln_name}" if target else f"[{cve_id}] {vuln_name}"
+        if ransom_use == "known":
+            title += " (랜섬웨어 악용)"
+
+        seen_urls.add(url)
+        rows.append({
+            "title": title[:300],
+            "url": url,
+            "source": "CISA KEV",
+            "category": "취약점·패치",
+            "tags": ["취약점·패치"],
+            "published_at": pub_dt.isoformat(),
+        })
+
+    print(f"[CISA KEV] 신규 {len(rows)}건 확보")
+    return rows
+
+
 def run():
     now = datetime.now(timezone.utc)
     cutoff_dt = now - timedelta(days=MAX_AGE_DAYS)
@@ -394,7 +470,11 @@ def run():
         "Accept-Language": "ko-KR,ko;q=0.9",
     }
 
-    # 1. 국내 공식 직통 RSS 24곳 수집
+    # 1. 미국 CISA KEV 공식 피드 수집 (실제 악용 취약점)
+    cisa_rows = fetch_cisa_kev(now, headers, seen_urls)
+    rows.extend(cisa_rows)
+
+    # 2. 국내 공식 직통 RSS 24곳 수집
     for feed_cfg in FEEDS:
         try:
             resp = requests.get(feed_cfg["url"], headers=headers, timeout=15)
@@ -441,7 +521,7 @@ def run():
                 "published_at": pub_dt.isoformat(),
             })
 
-    # 2. Bing 뉴스 검색 RSS (무료·무인증 보완 수집)
+    # 3. Bing 뉴스 검색 RSS (무료·무인증 보완 수집)
     bing_added = 0
     for q in BING_QUERIES:
         try:
