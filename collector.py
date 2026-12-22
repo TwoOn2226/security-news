@@ -45,10 +45,19 @@ FEEDS = [
     {"name": "히트뉴스", "url": "https://www.hitnews.co.kr/rss/allArticle.xml", "security_only": False},
     {"name": "의학신문", "url": "https://www.bosa.co.kr/rss/allArticle.xml", "security_only": False},
     {"name": "헬스경향", "url": "https://www.k-health.com/rss/allArticle.xml", "security_only": False},
+
+    # --- 주요 방송사 ---
+    {"name": "SBS", "url": "https://news.sbs.co.kr/news/newsflashRssFeed.do?plink=RSSREADER", "security_only": False},
+    {"name": "SBS", "url": "https://news.sbs.co.kr/news/SectionRssFeed.do?sectionId=07&plink=RSSREADER", "security_only": False},
+    {"name": "MBC", "url": "https://imnews.imbc.com/rss/news/news_00.xml", "security_only": False},
+    {"name": "JTBC", "url": "https://fs.jtbc.co.kr/RSS/newsflash.xml", "security_only": False},
 ]
 
-# 2) Bing 뉴스 검색 RSS (무료·무인증 보완 수집 — 단독·속보 포함)
+# 2) Bing 뉴스 검색 RSS (무료·무인증 보완 수집)
 BING_QUERIES = [
+    "해킹",
+    "해킹 피해",
+    "사이버 공격",
     "개인정보 유출",
     "랜섬웨어 피해",
     "제약 개인정보 유출",
@@ -95,6 +104,7 @@ DOMAIN_TO_PRESS = {
     "imbc.com": "MBC",
     "jtbc.co.kr": "JTBC",
     "ytn.co.kr": "YTN",
+    "mbn.co.kr": "MBN",
     "dailypharm.com": "데일리팜",
     "medipana.com": "메디파나뉴스",
     "yakup.com": "약업신문",
@@ -103,7 +113,7 @@ DOMAIN_TO_PRESS = {
     "bosa.co.kr": "의학신문",
 }
 
-# 일반 언론에서 '보안 관련 기사'인지 판별하는 키워드 (정치·스포츠·주가 등 비보안 기사 제외용)
+# 일반 언론에서 '보안 관련 기사'인지 판별하는 키워드
 GENERAL_SECURITY_WORDS = [
     "해킹", "해커", "랜섬웨어", "악성코드", "멀웨어", "사이버 공격", "사이버공격",
     "사이버 보안", "사이버보안", "정보보안", "정보보호", "보안사고", "보안 사고",
@@ -153,7 +163,7 @@ INCIDENT_SCALE_RE = re.compile(
     r"[0-9]+(만|천|억)?[0-9,]*\s*(건|명|여건|여명|원|달러|gb|tb)", re.IGNORECASE
 )
 
-# 단독·속보 판별 패턴 ('단독 서버', '단독 실행' 같은 오탐 방지)
+# 단독·속보 판별 패턴
 BREAKING_RE = re.compile(
     r"(\[\s*단독\s*\]|\(\s*단독\s*\)|【\s*단독\s*】|〈\s*단독\s*〉|<\s*단독\s*>|"
     r"단독\s*[:|]|^단독\s|단독\s*보도|단독\s*입수|단독\s*확인|"
@@ -294,20 +304,21 @@ def is_real_incident(lower_title: str, combined_lower: str) -> bool:
 
 def evaluate_article(title: str, source_name: str, security_only: bool, context_text: str = ""):
     """
-    - 보안 전문지(security_only=True): 전체 기사 모두 수집 (반환값: tags 리스트, 빈 리스트 가능)
-    - 일반/제약 언론(security_only=False): 보안 관련 기사만 수집 (비보안 기사는 None 반환)
+    - 보안 전문지(security_only=True): 전체 기사 모두 수집
+    - 일반/제약/방송 언론(security_only=False): 보안 관련 기사만 수집
     - 필터 태그(tags): 실제 사고·단독·취약점·제약사 조건을 만족할 때만 다중 부여
     """
     lower_title = title.lower()
-    combined_lower = f"{lower_title} {context_text.lower()}"
+    lower_ctx = context_text.lower()
+    combined_lower = f"{lower_title} {lower_ctx}"
 
-    # 1. 일반 언론은 보안 관련 기사만 수집 대상에 포함 (정치·스포츠·주가 등 제외)
+    # 1. 일반 언론은 보안 관련 기사만 수집 대상에 포함
     if not security_only:
         has_security_context = any(w in combined_lower for w in GENERAL_SECURITY_WORDS)
         if not has_security_context:
             return None
 
-    # 2. 홍보·행사·인증 획득 여부 확인 (보안 전문지라면 '전체'에는 저장하되 필터 태그는 붙이지 않음)
+    # 2. 홍보·행사·인증 획득 여부 확인 (보안 전문지라면 '전체'에는 저장하되 필터 태그는 제외)
     is_promo = any(k in lower_title for k in PROMO_KEYWORDS)
     tags = []
 
@@ -324,8 +335,14 @@ def evaluate_article(title: str, source_name: str, security_only: bool, context_
         if any(k in lower_title for k in RANSOM_KEYWORDS) and is_real_incident(lower_title, combined_lower):
             tags.append("랜섬웨어")
 
-        # ④ 개인정보 유출 (실제 사고·제재만)
-        if any(k in lower_title for k in LEAK_KEYWORDS) and is_real_incident(lower_title, combined_lower):
+        # ④ 개인정보 유출 (제목에 유출 키워드가 있거나, 제목이 해킹·침해이고 요약문에 개인정보 유출이 있는 실제 사고)
+        has_leak_in_title = any(k in lower_title for k in LEAK_KEYWORDS)
+        has_leak_in_summary = (
+            any(k in lower_title for k in ("해킹", "침해", "침입", "비인가", "사이버 공격", "사이버공격"))
+            and "개인정보" in lower_ctx
+            and ("유출" in lower_ctx or "노출" in lower_ctx)
+        )
+        if (has_leak_in_title or has_leak_in_summary) and is_real_incident(lower_title, combined_lower):
             tags.append("개인정보 유출")
 
         # ⑤ 취약점·패치
@@ -377,7 +394,7 @@ def run():
         "Accept-Language": "ko-KR,ko;q=0.9",
     }
 
-    # 1. 국내 공식 직통 RSS 20곳 수집
+    # 1. 국내 공식 직통 RSS 24곳 수집
     for feed_cfg in FEEDS:
         try:
             resp = requests.get(feed_cfg["url"], headers=headers, timeout=15)
