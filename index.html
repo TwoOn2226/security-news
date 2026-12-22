@@ -301,11 +301,14 @@
 
         <select id="sourceSelect" class="select-box" aria-label="출처 필터">
           <option value="전체">전체 출처</option>
-          <optgroup label="보안 전문 · 기관">
-            <option value="데일리시큐">데일리시큐</option>
-            <option value="보안뉴스">보안뉴스</option>
+          <optgroup label="취약점 공식 기관">
             <option value="KISA 보호나라">KISA 보호나라</option>
             <option value="KISA 취약점정보">KISA 취약점정보</option>
+            <option value="CISA KEV">CISA KEV (미국 악용 취약점)</option>
+          </optgroup>
+          <optgroup label="보안 전문 매체 · 기업">
+            <option value="데일리시큐">데일리시큐</option>
+            <option value="보안뉴스">보안뉴스</option>
             <option value="안랩 ASEC">안랩 ASEC</option>
             <option value="이스트시큐리티">이스트시큐리티</option>
           </optgroup>
@@ -394,7 +397,6 @@
 
     const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLIC_KEY);
 
-    // 실시간 시계 (1초 단위 갱신)
     function updateClock() {
       const now = new Date();
       const days = ["일", "월", "화", "수", "목", "금", "토"];
