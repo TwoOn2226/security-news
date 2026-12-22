@@ -89,14 +89,27 @@
     .brand-name { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; }
     .brand-sub { font-size: 11.5px; color: var(--muted); font-weight: 500; }
     .top-actions { display: flex; align-items: center; gap: 8px; }
+
+    /* 실시간 대시보드 시계 */
+    .clock-pill {
+      display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px;
+      border-radius: 10px; background: var(--surface); border: 1px solid var(--border);
+      font-size: 12.5px; font-variant-numeric: tabular-nums; box-shadow: var(--shadow-sm);
+    }
+    .clock-pill svg { color: var(--primary); flex-shrink: 0; }
+    .clock-date { color: var(--muted); font-weight: 500; }
+    .clock-sep { width: 1px; height: 11px; background: var(--border-strong); }
+    .clock-time { color: var(--text); font-weight: 700; letter-spacing: 0.01em; }
+
     .live-pill {
-      display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px;
-      border-radius: 999px; background: var(--surface); border: 1px solid var(--border);
+      display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 11px;
+      border-radius: 10px; background: var(--surface); border: 1px solid var(--border);
       font-size: 12px; font-weight: 600; color: var(--text-secondary); box-shadow: var(--shadow-sm);
     }
     .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2); }
+
     .icon-btn {
-      width: 36px; height: 36px; border-radius: 10px;
+      width: 34px; height: 34px; border-radius: 10px;
       background: var(--surface); color: var(--text-secondary); border: 1px solid var(--border);
       display: grid; place-items: center; cursor: pointer; transition: all 0.15s ease; box-shadow: var(--shadow-sm);
     }
@@ -206,10 +219,14 @@
 
     .footer-note { margin-top: 24px; text-align: center; font-size: 12px; color: var(--muted); }
 
-    @media (max-width: 640px) {
+    @media (max-width: 680px) {
       .topbar-inner { padding: 12px 14px; }
       .wrapper { padding: 14px 14px 40px; }
+      .brand-sub { display: none; }
+      .clock-date, .clock-sep { display: none; }
+      .clock-pill { padding: 0 9px; gap: 5px; font-size: 12px; }
       .live-pill span.hide-mobile { display: none; }
+      .live-pill { padding: 0 9px; }
       .filter-card { padding: 12px; border-radius: 14px; }
       .select-box { flex: 1; min-width: 96px; }
       .article { padding: 14px; }
@@ -234,16 +251,27 @@
       </a>
 
       <div class="top-actions">
+        <div class="clock-pill" title="현재 시각 (KST)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+          </svg>
+          <span class="clock-date" id="clockDate">----.--.--</span>
+          <span class="clock-sep"></span>
+          <span class="clock-time" id="clockTime">--:--:--</span>
+        </div>
+
         <div class="live-pill" title="최근 24시간 내 수집된 보안 기사">
           <span class="live-dot"></span>
           <span class="hide-mobile">24시간</span>
           <span id="recent24hCount">-</span>
         </div>
+
         <button id="refreshBtn" class="icon-btn" title="새로고침" aria-label="새로고침">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>
           </svg>
         </button>
+
         <button id="themeBtn" class="icon-btn" title="테마 전환" aria-label="라이트/다크 모드 전환">
           <svg id="themeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
@@ -280,6 +308,13 @@
             <option value="KISA 취약점정보">KISA 취약점정보</option>
             <option value="안랩 ASEC">안랩 ASEC</option>
             <option value="이스트시큐리티">이스트시큐리티</option>
+          </optgroup>
+          <optgroup label="방송사">
+            <option value="SBS">SBS</option>
+            <option value="MBC">MBC</option>
+            <option value="JTBC">JTBC</option>
+            <option value="KBS">KBS</option>
+            <option value="YTN">YTN</option>
           </optgroup>
           <optgroup label="경제 · 종합 언론">
             <option value="조선비즈">조선비즈</option>
@@ -332,7 +367,7 @@
   </div>
 
   <script>
-    // ▼▼▼ 아래 2줄만 본인의 Supabase 값으로 바꿔주세요 ▼▼▼
+    // ▼▼▼ 아래 2줄만 본인의 Supabase 값으로 바꿔주세요 (.supabase.co 까지만 입력) ▼▼▼
     const SUPABASE_URL = "https://ffmxkpuoafggccilptpx.supabase.co";
     const SUPABASE_PUBLIC_KEY = "sb_publishable_wJLlGMpmMlOYgD4hbMWxJQ_vKj2MMND";
     // ▲▲▲ 여기까지 수정 ▲▲▲
@@ -354,8 +389,27 @@
     const resetBtn = document.getElementById("resetBtn");
     const themeBtn = document.getElementById("themeBtn");
     const themeIcon = document.getElementById("themeIcon");
+    const clockDateEl = document.getElementById("clockDate");
+    const clockTimeEl = document.getElementById("clockTime");
 
     const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLIC_KEY);
+
+    // 실시간 시계 (1초 단위 갱신)
+    function updateClock() {
+      const now = new Date();
+      const days = ["일", "월", "화", "수", "목", "금", "토"];
+      const y = now.getFullYear();
+      const mo = String(now.getMonth() + 1).padStart(2, "0");
+      const d = String(now.getDate()).padStart(2, "0");
+      const w = days[now.getDay()];
+      const hh = String(now.getHours()).padStart(2, "0");
+      const mm = String(now.getMinutes()).padStart(2, "0");
+      const ss = String(now.getSeconds()).padStart(2, "0");
+      clockDateEl.textContent = `${y}.${mo}.${d} (${w})`;
+      clockTimeEl.textContent = `${hh}:${mm}:${ss}`;
+    }
+    updateClock();
+    setInterval(updateClock, 1000);
 
     function applyTheme(theme) {
       document.documentElement.setAttribute("data-theme", theme);
