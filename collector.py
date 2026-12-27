@@ -56,8 +56,9 @@ FEEDS = [
     {"name": "JTBC", "url": "https://fs.jtbc.co.kr/RSS/newsflash.xml", "security_only": False},
 ]
 
-# 2) Bing 뉴스 검색 RSS (무료·무인증 보완 수집)
+# 2) Bing 뉴스 검색 RSS (무료·무인증 보완 수집 + 종근당 그룹 11개 계열사 보안이슈 전용 쿼리)
 BING_QUERIES = [
+    # 일반 보안이슈
     "해킹",
     "해킹 피해",
     "사이버 공격",
@@ -69,6 +70,11 @@ BING_QUERIES = [
     "단독 해킹",
     "단독 개인정보 유출",
     "속보 해킹",
+    # 종근당 그룹 11개 계열사 보안이슈 전용
+    "(종근당 OR 종근당홀딩스 OR 종근당바이오) (해킹 OR 유출 OR 랜섬웨어 OR 침해 OR 사칭 OR 취약점 OR 과징금)",
+    "(경보제약 OR 종근당건강 OR 종근당산업) (해킹 OR 유출 OR 랜섬웨어 OR 침해 OR 사칭 OR 취약점 OR 과징금)",
+    "(벨아이앤에스 OR 벨이앤씨 OR 벨에스엠 OR 벨컴) (해킹 OR 유출 OR 랜섬웨어 OR 침해 OR 취약점 OR 과징금)",
+    "디지털데일리 (해킹 OR 개인정보 유출 OR 랜섬웨어 OR 침해 OR 디도스)",
 ]
 
 DOMAIN_TO_PRESS = {
@@ -116,6 +122,36 @@ DOMAIN_TO_PRESS = {
     "bosa.co.kr": "의학신문",
 }
 
+# 종근당 그룹 모니터링 대상 계열사 (요청하신 11개사 한정)
+CKD_AFFILIATES = [
+    "종근당홀딩스",  # 홀딩스
+    "종근당",        # 헬스케어
+    "종근당바이오",  # 헬스케어
+    "경보제약",      # 헬스케어
+    "종근당건강",    # 헬스케어
+    "종근당산업",    # 부동산임대
+    "벨이앤씨",      # 건설/환경
+    "벨에스엠",      # 용역/운송
+    "벨아이앤에스",  # IT
+    # '벨컴'(마케팅솔루션), '디지털데일리'(언론)는 아래 전용 패턴으로 오탐 방지 처리
+]
+
+CKD_BELCOM_RE = re.compile(r"(?:^|[^가-힣a-zA-Z0-9])벨컴(?!퍼니|퓨터)")
+DDAILY_BYLINE_RE = re.compile(
+    r"(\[\s*디지털데일리[^\]]*\]|\(\s*디지털데일리[^)]*\)|\s*[-|·]\s*디지털데일리\s*$)"
+)
+
+# 종근당 그룹 계열사에 동반되어야 하는 보안이슈 키워드
+CKD_SECURITY_WORDS = [
+    "해킹", "해커", "랜섬웨어", "ransomware", "유출", "노출", "침해", "침입",
+    "비인가", "악성코드", "멀웨어", "피싱", "스미싱", "사칭", "디도스", "ddos",
+    "사이버 공격", "사이버공격", "탈취", "변조", "위변조", "감염", "다크웹",
+    "취약점", "제로데이", "0-day", "cve", "패치", "긴급 업데이트",
+    "과징금", "과태료", "시정명령", "개보위", "개인정보위",
+    "보안사고", "보안 사고", "보안 비상", "개인정보",
+    "전산 마비", "서버 마비", "전산 장애", "서버 장애", "시스템 장애",
+]
+
 # 일반 언론에서 '보안 관련 기사'인지 판별하는 키워드
 GENERAL_SECURITY_WORDS = [
     "해킹", "해커", "랜섬웨어", "악성코드", "멀웨어", "사이버 공격", "사이버공격",
@@ -126,7 +162,7 @@ GENERAL_SECURITY_WORDS = [
     "보안 패치", "긴급 패치", "보안 업데이트", "보안 비상", "전산 침해", "서버 침해",
 ]
 
-# 홍보·행사·인증 획득 등 (태그 부여 시 제외 — 보안 전문지 기사는 '전체'에는 남음)
+# 홍보·행사·인증 획득·실적 등 (태그 부여 시 제외 — 보안 전문지 기사는 '전체'에는 남음)
 PROMO_KEYWORDS = [
     "mou", "업무협약", "협약", "세미나", "웨비나", "컨퍼런스", "콘퍼런스", "포럼",
     "심포지엄", "전시회", "박람회", "행사", "개막", "성료", "개최", "참가",
@@ -137,6 +173,7 @@ PROMO_KEYWORDS = [
     "기부", "후원", "인터뷰", "[기고]", "[칼럼]", "[사설]", "[인사]", "[부고]",
     "창립", "기념", "매출", "영업이익", "상장", "투자 유치", "총판", "조달",
     "위촉", "발대식", "주가", "목표가", "실적", "임상", "허가", "승인", "품목허가",
+    "처리방침",
 ]
 
 # 랜섬웨어·개인정보 유출 태그 제외용 (예방·동향·솔루션·법안 기사)
@@ -287,6 +324,19 @@ def normalize_title_key(title: str) -> str:
     return re.sub(r"[^0-9a-zA-Z가-힣]", "", base).lower()
 
 
+def match_ckd_affiliate(title: str) -> bool:
+    """요청된 종근당 그룹 11개 계열사가 제목의 주제로 언급되었는지 판별 (디지털데일리 바이라인·벨컴 오탐 제외)"""
+    cleaned = DDAILY_BYLINE_RE.sub("", title)
+    lower_cleaned = cleaned.lower()
+    if any(corp in lower_cleaned for corp in CKD_AFFILIATES):
+        return True
+    if CKD_BELCOM_RE.search(cleaned):
+        return True
+    if "디지털데일리" in lower_cleaned:
+        return True
+    return False
+
+
 def is_real_incident(lower_title: str, combined_lower: str) -> bool:
     if any(k in lower_title for k in NON_INCIDENT_KEYWORDS):
         return False
@@ -299,16 +349,20 @@ def evaluate_article(title: str, source_name: str, security_only: bool, context_
     """
     - 보안 전문지(security_only=True): 전체 기사 모두 수집
     - 일반/제약/방송 언론(security_only=False): 보안 관련 기사만 수집
-    - '취약점·패치' 태그는 공식 출처(KISA 보호나라, KISA 취약점정보, CISA KEV)에만 부여
+    - '종근당 그룹' 태그: 11개 계열사 한정 + 보안이슈 키워드 동반 + 홍보성 제외
+    - '취약점·패치' 태그: 공식 출처(KISA 보호나라, KISA 취약점정보, CISA KEV) 전용
     """
     lower_title = title.lower()
     lower_ctx = context_text.lower()
     combined_lower = f"{lower_title} {lower_ctx}"
 
+    is_ckd_corp = match_ckd_affiliate(title)
+    has_ckd_security = any(w in combined_lower for w in CKD_SECURITY_WORDS)
+
     # 1. 일반 언론은 보안 관련 기사만 수집 대상에 포함
     if not security_only:
         has_security_context = any(w in combined_lower for w in GENERAL_SECURITY_WORDS)
-        if not has_security_context:
+        if not has_security_context and not (is_ckd_corp and has_ckd_security):
             return None
 
     # 2. 홍보·행사·인증 획득 여부 확인 (보안 전문지라면 '전체'에는 저장하되 필터 태그는 제외)
@@ -316,19 +370,23 @@ def evaluate_article(title: str, source_name: str, security_only: bool, context_
     tags = []
 
     if not is_promo:
-        # ① 단독·속보
+        # ① 종근당 그룹 (11개 계열사 + 보안이슈 한정)
+        if is_ckd_corp and has_ckd_security:
+            tags.append("종근당 그룹")
+
+        # ② 단독·속보
         if BREAKING_RE.search(title):
             tags.append("단독·속보")
 
-        # ② 제약사
+        # ③ 제약사
         if any(k in lower_title for k in PHARMA_KEYWORDS):
             tags.append("제약사")
 
-        # ③ 랜섬웨어 (실제 사고만)
+        # ④ 랜섬웨어 (실제 사고만)
         if any(k in lower_title for k in RANSOM_KEYWORDS) and is_real_incident(lower_title, combined_lower):
             tags.append("랜섬웨어")
 
-        # ④ 개인정보 유출 (제목 유출 또는 해킹 제목 + 요약문 개인정보 유출)
+        # ⑤ 개인정보 유출 (제목 유출 또는 해킹 제목 + 요약문 개인정보 유출)
         has_leak_in_title = any(k in lower_title for k in LEAK_KEYWORDS)
         has_leak_in_summary = (
             any(k in lower_title for k in ("해킹", "침해", "침입", "비인가", "사이버 공격", "사이버공격"))
@@ -338,7 +396,7 @@ def evaluate_article(title: str, source_name: str, security_only: bool, context_
         if (has_leak_in_title or has_leak_in_summary) and is_real_incident(lower_title, combined_lower):
             tags.append("개인정보 유출")
 
-        # ⑤ 취약점·패치 (공식 출처인 KISA 보호나라 / KISA 취약점정보 / CISA KEV 전용)
+        # ⑥ 취약점·패치 (공식 출처인 KISA 보호나라 / KISA 취약점정보 / CISA KEV 전용)
         if source_name in OFFICIAL_VULN_SOURCES:
             tags.append("취약점·패치")
 
@@ -368,7 +426,6 @@ def get_recent_title_keys(cutoff_iso: str) -> set:
 
 
 def get_existing_cisa_urls() -> set:
-    """이미 DB에 저장된 CISA KEV URL 목록 조회 (중복 쓰기 방지)"""
     urls = set()
     try:
         offset = 0
@@ -412,7 +469,6 @@ def fetch_cisa_kev(now: datetime, headers: dict, seen_urls: set) -> list:
             continue
 
         try:
-            # UTC 00:00 = 한국시간 당일 09:00으로 저장해 날짜 표기 일치
             pub_dt = datetime.strptime(date_added, "%Y-%m-%d").replace(tzinfo=timezone.utc)
         except ValueError:
             continue
@@ -470,7 +526,7 @@ def run():
         "Accept-Language": "ko-KR,ko;q=0.9",
     }
 
-    # 1. 미국 CISA KEV 공식 피드 수집 (실제 악용 취약점)
+    # 1. 미국 CISA KEV 공식 피드 수집
     cisa_rows = fetch_cisa_kev(now, headers, seen_urls)
     rows.extend(cisa_rows)
 
@@ -521,7 +577,7 @@ def run():
                 "published_at": pub_dt.isoformat(),
             })
 
-    # 3. Bing 뉴스 검색 RSS (무료·무인증 보완 수집)
+    # 3. Bing 뉴스 검색 RSS (일반 보안이슈 + 종근당 그룹 11개 계열사 보안이슈)
     bing_added = 0
     for q in BING_QUERIES:
         try:
