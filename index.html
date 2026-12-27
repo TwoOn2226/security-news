@@ -23,7 +23,8 @@
       --skeleton-1: #e2e8f0;
       --skeleton-2: #f1f5f9;
 
-      /* 5개 필터 + 기본 배지 컬러 (라이트) */
+      /* 6개 필터 + 기본 배지 컬러 (라이트) */
+      --c-ckd-bg: #1d4ed8;      --c-ckd-fg: #ffffff;
       --c-breaking-bg: #dc2626; --c-breaking-fg: #ffffff;
       --c-ransom-bg: #fef2f2;   --c-ransom-fg: #dc2626;
       --c-leak-bg: #fff7ed;     --c-leak-fg: #ea580c;
@@ -48,7 +49,8 @@
       --skeleton-1: #1f2937;
       --skeleton-2: #283548;
 
-      /* 5개 필터 + 기본 배지 컬러 (다크) */
+      /* 6개 필터 + 기본 배지 컬러 (다크) */
+      --c-ckd-bg: #2563eb;                   --c-ckd-fg: #ffffff;
       --c-breaking-bg: #ef4444;              --c-breaking-fg: #ffffff;
       --c-ransom-bg: rgba(239, 68, 68, 0.16);  --c-ransom-fg: #f87171;
       --c-leak-bg: rgba(249, 115, 22, 0.16);   --c-leak-fg: #fdba74;
@@ -156,6 +158,13 @@
     }
     .chip:hover { background: var(--surface-hover); color: var(--text); }
     .chip.active { background: var(--text); color: var(--surface); border-color: var(--text); }
+
+    /* 종근당 그룹 칩 강조 */
+    .chip[data-cat="종근당 그룹"]:not(.active) { border-color: rgba(29, 78, 216, 0.4); color: #1d4ed8; }
+    [data-theme="dark"] .chip[data-cat="종근당 그룹"]:not(.active) { border-color: rgba(96, 165, 250, 0.4); color: #60a5fa; }
+    .chip[data-cat="종근당 그룹"].active { background: #1d4ed8; color: #ffffff; border-color: #1d4ed8; }
+
+    /* 단독·속보 칩 강조 */
     .chip[data-cat="단독·속보"]:not(.active) { border-color: rgba(220, 38, 38, 0.35); color: #dc2626; }
     [data-theme="dark"] .chip[data-cat="단독·속보"]:not(.active) { border-color: rgba(248, 113, 113, 0.35); color: #f87171; }
     .chip[data-cat="단독·속보"].active { background: #dc2626; color: #ffffff; border-color: #dc2626; }
@@ -213,6 +222,7 @@
     .article-body { flex: 1; min-width: 0; }
     .article-top { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
     .cat-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700; }
+    .c-ckd      { background: var(--c-ckd-bg);      color: var(--c-ckd-fg); }
     .c-breaking { background: var(--c-breaking-bg); color: var(--c-breaking-fg); }
     .c-ransom   { background: var(--c-ransom-bg);   color: var(--c-ransom-fg); }
     .c-leak     { background: var(--c-leak-bg);     color: var(--c-leak-fg); }
@@ -363,6 +373,7 @@
           <optgroup label="IT · 제약 전문">
             <option value="전자신문">전자신문</option>
             <option value="지디넷코리아">지디넷코리아</option>
+            <option value="디지털데일리">디지털데일리</option>
             <option value="아이뉴스24">아이뉴스24</option>
             <option value="바이라인네트워크">바이라인네트워크</option>
             <option value="IT동아">IT동아</option>
@@ -382,6 +393,7 @@
         <div class="chips-group">
           <div class="chips" id="categoryChips">
             <button class="chip active" data-cat="전체">전체</button>
+            <button class="chip" data-cat="종근당 그룹">종근당 그룹</button>
             <button class="chip" data-cat="단독·속보">단독·속보</button>
             <button class="chip" data-cat="랜섬웨어">랜섬웨어</button>
             <button class="chip" data-cat="개인정보 유출">개인정보 유출</button>
@@ -411,8 +423,8 @@
 
   <script>
     // ▼▼▼ 아래 2줄만 본인의 Supabase 값으로 바꿔주세요 (.supabase.co 까지만 입력) ▼▼▼
-    const SUPABASE_URL = "https://ffmxkpuoafggccilptpx.supabase.co";
-    const SUPABASE_PUBLIC_KEY = "sb_publishable_wJLlGMpmMlOYgD4hbMWxJQ_vKj2MMND";
+    const SUPABASE_URL = "여기에_SUPABASE_URL_입력";
+    const SUPABASE_PUBLIC_KEY = "여기에_공개용_KEY_입력";
     // ▲▲▲ 여기까지 수정 ▲▲▲
 
     const PAGE_SIZE = 20;
@@ -491,6 +503,7 @@
 
     function getCategoryClass(tag) {
       const map = {
+        "종근당 그룹": "c-ckd",
         "단독·속보": "c-breaking",
         "랜섬웨어": "c-ransom",
         "개인정보 유출": "c-leak",
