@@ -29,7 +29,7 @@ FEEDS = [
     {"name": "안랩 ASEC", "url": "https://asec.ahnlab.com/ko/feed/", "security_only": True},
     {"name": "이스트시큐리티", "url": "https://blog.alyac.co.kr/rss", "security_only": True},
 
-    # --- 주요 경제지 & 종합 언론 (보안 관련 기사 전체 수집) ---
+    # --- 주요 경제지 & 종합 언론 (보안 관련 기사 수집 + 주식/승계 블랙리스트 적용) ---
     {"name": "조선비즈", "url": "https://biz.chosun.com/arc/outboundfeeds/rss/?outputType=xml", "security_only": False},
     {"name": "조선일보", "url": "https://www.chosun.com/arc/outboundfeeds/rss/?outputType=xml", "security_only": False},
     {"name": "연합뉴스", "url": "https://www.yna.co.kr/rss/news.xml", "security_only": False},
@@ -70,11 +70,11 @@ BING_QUERIES = [
     "단독 해킹",
     "단독 개인정보 유출",
     "속보 해킹",
-    # 종근당 그룹 11개 계열사 보안이슈 전용
-    "(종근당 OR 종근당홀딩스 OR 종근당바이오) (해킹 OR 유출 OR 랜섬웨어 OR 침해 OR 사칭 OR 취약점 OR 과징금)",
-    "(경보제약 OR 종근당건강 OR 종근당산업) (해킹 OR 유출 OR 랜섬웨어 OR 침해 OR 사칭 OR 취약점 OR 과징금)",
-    "(벨아이앤에스 OR 벨이앤씨 OR 벨에스엠 OR 벨컴) (해킹 OR 유출 OR 랜섬웨어 OR 침해 OR 취약점 OR 과징금)",
-    "디지털데일리 (해킹 OR 개인정보 유출 OR 랜섬웨어 OR 침해 OR 디도스)",
+    # 종근당 그룹 11개 계열사 보안이슈 전용 (모호한 단독어 대신 보안 복합어 사용)
+    "(종근당 OR 종근당홀딩스 OR 종근당바이오) (해킹 OR 개인정보유출 OR 랜섬웨어 OR 침해사고 OR 비인가접근 OR 보안사고)",
+    "(경보제약 OR 종근당건강 OR 종근당산업) (해킹 OR 개인정보유출 OR 랜섬웨어 OR 침해사고 OR 비인가접근 OR 보안사고)",
+    "(벨아이앤에스 OR 벨이앤씨 OR 벨에스엠 OR 벨컴) (해킹 OR 개인정보유출 OR 랜섬웨어 OR 침해사고 OR 비인가접근 OR 보안사고)",
+    "디지털데일리 (해킹 OR 개인정보유출 OR 랜섬웨어 OR 침해사고 OR 디도스)",
 ]
 
 DOMAIN_TO_PRESS = {
@@ -122,7 +122,7 @@ DOMAIN_TO_PRESS = {
     "bosa.co.kr": "의학신문",
 }
 
-# 종근당 그룹 모니터링 대상 계열사 (요청하신 11개사 한정)
+# 종근당 그룹 모니터링 대상 계열사 (11개사 한정)
 CKD_AFFILIATES = [
     "종근당홀딩스",  # 홀딩스
     "종근당",        # 헬스케어
@@ -133,7 +133,6 @@ CKD_AFFILIATES = [
     "벨이앤씨",      # 건설/환경
     "벨에스엠",      # 용역/운송
     "벨아이앤에스",  # IT
-    # '벨컴'(마케팅솔루션), '디지털데일리'(언론)는 아래 전용 패턴으로 오탐 방지 처리
 ]
 
 CKD_BELCOM_RE = re.compile(r"(?:^|[^가-힣a-zA-Z0-9])벨컴(?!퍼니|퓨터)")
@@ -141,18 +140,37 @@ DDAILY_BYLINE_RE = re.compile(
     r"(\[\s*디지털데일리[^\]]*\]|\(\s*디지털데일리[^)]*\)|\s*[-|·]\s*디지털데일리\s*$)"
 )
 
-# 종근당 그룹 계열사에 동반되어야 하는 보안이슈 키워드
-CKD_SECURITY_WORDS = [
-    "해킹", "해커", "랜섬웨어", "ransomware", "유출", "노출", "침해", "침입",
-    "비인가", "악성코드", "멀웨어", "피싱", "스미싱", "사칭", "디도스", "ddos",
-    "사이버 공격", "사이버공격", "탈취", "변조", "위변조", "감염", "다크웹",
-    "취약점", "제로데이", "0-day", "cve", "패치", "긴급 업데이트",
-    "과징금", "과태료", "시정명령", "개보위", "개인정보위",
-    "보안사고", "보안 사고", "보안 비상", "개인정보",
-    "전산 마비", "서버 마비", "전산 장애", "서버 장애", "시스템 장애",
+# 일반 언론 전용 블랙리스트: 제목에 이 단어가 있으면 제외 (단, 아래 핵심 보안어가 제목에 함께 있으면 살림)
+CORP_BLACKLIST_KEYWORDS = [
+    "주식", "지분", "청산", "승계", "장녀", "장남", "차남", "경영권",
+    "배당", "유상증자", "무상증자", "전환사채", "주총", "주주총회",
+    "손자회사", "자사주", "실탄",
 ]
 
-# 일반 언론에서 '보안 관련 기사'인지 판별하는 키워드
+# 블랙리스트 예외(Override) 키워드: 제목에 함께 있으면 실제 보안 이슈로 인정해 통과
+CORE_SECURITY_OVERRIDE_KEYWORDS = [
+    "해킹", "해커", "랜섬웨어", "ransomware", "개인정보",
+    "정보유출", "정보 유출", "유출", "침해", "침입", "비인가",
+    "악성코드", "멀웨어", "디도스", "ddos", "다크웹", "피싱", "스미싱",
+    "취약점", "제로데이", "0-day", "0day", "cve",
+    "사이버 공격", "사이버공격", "보안사고", "보안 사고", "과징금", "개보위",
+]
+
+# 종근당 그룹 계열사에 동반되어야 하는 보안이슈 키워드 (모호한 단독어 제외)
+CKD_SECURITY_WORDS = [
+    "해킹", "해커", "랜섬웨어", "ransomware",
+    "개인정보", "정보유출", "정보 유출", "고객정보", "회원정보", "계정 유출", "계정 탈취",
+    "침해사고", "침해 사고", "전산 침해", "서버 침해", "시스템 침해",
+    "비인가 접근", "비인가접근", "외부 침입", "무단 접근",
+    "악성코드", "멀웨어", "피싱", "스미싱", "사칭 문자", "사칭 메일",
+    "디도스", "ddos", "사이버 공격", "사이버공격", "다크웹",
+    "보안 취약점", "제로데이", "0-day", "cve-", "긴급 업데이트", "보안 패치",
+    "개보위", "개인정보위", "보안사고", "보안 사고", "보안 비상",
+    "전산 마비", "서버 마비", "전산 장애", "서버 장애", "시스템 장애",
+    "홈페이지 변조", "홈페이지 해킹",
+]
+
+# 일반 언론에서 '보안 관련 기사'인지 판별하는 기존 기준 유지
 GENERAL_SECURITY_WORDS = [
     "해킹", "해커", "랜섬웨어", "악성코드", "멀웨어", "사이버 공격", "사이버공격",
     "사이버 보안", "사이버보안", "정보보안", "정보보호", "보안사고", "보안 사고",
@@ -325,7 +343,7 @@ def normalize_title_key(title: str) -> str:
 
 
 def match_ckd_affiliate(title: str) -> bool:
-    """요청된 종근당 그룹 11개 계열사가 제목의 주제로 언급되었는지 판별 (디지털데일리 바이라인·벨컴 오탐 제외)"""
+    """종근당 그룹 11개 계열사가 제목의 주제로 언급되었는지 판별 (디지털데일리 바이라인·벨컴 오탐 제외)"""
     cleaned = DDAILY_BYLINE_RE.sub("", title)
     lower_cleaned = cleaned.lower()
     if any(corp in lower_cleaned for corp in CKD_AFFILIATES):
@@ -335,6 +353,15 @@ def match_ckd_affiliate(title: str) -> bool:
     if "디지털데일리" in lower_cleaned:
         return True
     return False
+
+
+def is_blacklisted_corp_article(lower_title: str) -> bool:
+    """제목에 주식·지분·승계 계열 단어가 있으면서 핵심 보안 사고 단어가 없는 경우 True"""
+    if not any(k in lower_title for k in CORP_BLACKLIST_KEYWORDS):
+        return False
+    if any(k in lower_title for k in CORE_SECURITY_OVERRIDE_KEYWORDS):
+        return False
+    return True
 
 
 def is_real_incident(lower_title: str, combined_lower: str) -> bool:
@@ -348,7 +375,9 @@ def is_real_incident(lower_title: str, combined_lower: str) -> bool:
 def evaluate_article(title: str, source_name: str, security_only: bool, context_text: str = ""):
     """
     - 보안 전문지(security_only=True): 전체 기사 모두 수집
-    - 일반/제약/방송 언론(security_only=False): 보안 관련 기사만 수집
+    - 일반/제약/방송 언론(security_only=False):
+        1) 주식·지분·승계 블랙리스트 차단 (단, 제목에 핵심 보안어가 있으면 예외 통과)
+        2) 기존 보안 관련 기사 수집 기준 유지
     - '종근당 그룹' 태그: 11개 계열사 한정 + 보안이슈 키워드 동반 + 홍보성 제외
     - '취약점·패치' 태그: 공식 출처(KISA 보호나라, KISA 취약점정보, CISA KEV) 전용
     """
@@ -359,8 +388,10 @@ def evaluate_article(title: str, source_name: str, security_only: bool, context_
     is_ckd_corp = match_ckd_affiliate(title)
     has_ckd_security = any(w in combined_lower for w in CKD_SECURITY_WORDS)
 
-    # 1. 일반 언론은 보안 관련 기사만 수집 대상에 포함
+    # 1. 일반 언론 필터: 블랙리스트 우선 차단 + 기존 보안 컨텍스트 유지
     if not security_only:
+        if is_blacklisted_corp_article(lower_title):
+            return None
         has_security_context = any(w in combined_lower for w in GENERAL_SECURITY_WORDS)
         if not has_security_context and not (is_ckd_corp and has_ckd_security):
             return None
